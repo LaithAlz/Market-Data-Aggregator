@@ -8,7 +8,7 @@ A real-time stock price aggregator that ingests live data via WebSocket, stores 
 |---|---|---|
 | WebSocket client | `feed/ws_client.py` | Connects to Alpaca IEX stream, authenticates, subscribes to trades + quotes |
 | Normalizer | `feed/normalizer.py` | Maps raw Alpaca payloads to internal `Tick` dataclass, validates with Pydantic |
-| Ingestor | `feed/ingestor.py` | Buffers ticks for 500ms then bulk-inserts into TimescaleDB; writes latest price to Redis |
+| Ingestor | `feed/ingestor.py` | Two paths: every tick is buffered for 500ms then bulk-inserted into TimescaleDB; the newest tick per symbol is written to Redis every 50ms |
 | REST API | `api/` | FastAPI routes for health, tickers, latest prices, and OHLCV history |
 | CLI dashboard | `cli/dashboard.py` | Rich terminal UI that auto-refreshes every second |
 | Config | `config.py` | Pydantic Settings loaded from `.env` |
@@ -56,7 +56,7 @@ requires a DB round-trip, connection pool slot, and index scan — even with the
 
 Redis keeps the latest price as a hash in memory, returning it in ~0.2ms with no connection overhead beyond an open socket.
 
-**The tradeoff.** Redis can be up to one 500ms batch window ahead of TimescaleDB (in-flight writes). If the ingestor crashes mid-batch, Redis holds prices that aren't in the DB. For a price display use case this is acceptable — you're showing a human a number, not executing a trade. The `/prices/{ticker}` endpoint falls back to the DB if Redis is empty, so a Redis restart doesn't break anything.
+**The tradeoff.** Redis is written every 50ms and TimescaleDB every 500ms, so Redis can be up to one batch window ahead of the database. If the ingestor crashes mid-batch, Redis holds prices that aren't in the DB. For a price display this is acceptable: you're showing a human a number, not executing a trade. The `/prices/{ticker}` endpoint falls back to the DB if Redis is empty, so a Redis restart doesn't break anything.
 
 ---
 
@@ -74,7 +74,27 @@ Batching over 500ms windows:
 - Amortizes connection overhead across the batch
 - PostgreSQL can log one WAL entry per batch instead of one per row
 
-The latency cost is negligible for a price display system: a tick lands in Redis immediately (sub-millisecond) and appears in the dashboard on the next 1-second refresh. The 500ms batch delay only affects historical queries, which are inherently backward-looking anyway.
+The latency cost is small for a price display: the latest price reaches Redis on its own 50ms schedule (next section), and the 500ms batch delay only affects historical queries, which are backward-looking anyway.
+
+---
+
+## Why a 50ms latest-price writer instead of writing Redis on every tick?
+
+Redis only answers "what is the price now?", so it needs the newest tick per symbol, not every tick. The ingestor keeps a dict of the newest tick per symbol (a newer tick replaces the older one), and a separate task writes that dict to Redis every 50ms in one pipelined round trip.
+
+- **The WebSocket reader never waits on Redis.** `enqueue()` only does two in-memory writes (about 5µs). If Redis is slow or restarting, ticks wait in the dict instead of stalling the reader and filling Alpaca's buffer.
+- **Writes are capped.** At most one write per symbol per 50ms (100 a second for 5 symbols), however busy the market is. Writing on every tick would mean one write per tick, almost all of them overwritten a moment later.
+- **Late ticks can't go backwards.** A tick stamped earlier than the price Redis already holds is skipped, so a late quote can't overwrite a newer trade.
+- **`last_updated` is the tick's own time,** not the time of the write, so yesterday's close fetched at startup doesn't look fresh.
+
+Measured against a local Redis with 100 synthetic ticks a second ([`scripts/measure_redis_staleness.py`](scripts/measure_redis_staleness.py), results in [`docs/results/redis-staleness.txt`](docs/results/redis-staleness.txt)):
+
+| Redis schedule | Median delay | p95 | Max | Redis writes/s |
+|---|---|---|---|---|
+| 500ms (before: written by the DB batch loop) | ~250ms | ~480ms | ~508ms | 10 |
+| 50ms (now: its own loop) | ~28ms | ~51ms | ~85ms | ~60 |
+
+Delay is the time from `enqueue()` until Redis shows that tick or a newer one for the same symbol. Clients still poll once a second, so what a person sees is up to about 1s old either way; the 50ms writer makes sure Redis isn't the slow part.
 
 ---
 

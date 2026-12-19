@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>market-feed decisions</title>
+<meta name="claude:search" content="The 18 decisions behind market-feed, a real-time stock price pipeline that streams trades over a WebSocket, writes history to TimescaleDB and the latest price to Redis, and serves both through FastAPI. It opens with an architecture diagram with each decision pinned to its component, a measured before-and-after result and a tally of who made each decision; each entry gives the problem, the choice, rejected options, a line to say in an interview and follow-up questions. Like architecture decision records used for interview prep, on a dark navy page.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700;800&family=Red+Hat+Text:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F4F6FB,#0b1433);--deep:light-dark(#E6ECF7,#081029);--pane:light-dark(#FFFFFF,#121c44);--pane2:light-dark(#EEF2FA,#18245a);--line:light-dark(#C6D0E4,#2a3a78);--ink:light-dark(#15213F,#eef1fb);--soft:light-dark(#46516E,#a9b3d6);--faint:light-dark(#5F6B8C,#7c88b8);--cyan:light-dark(#0B7A83,#4fc1c6);--cyanbg:light-dark(#D5EEF0,#0f2d4f);--oncyan:light-dark(#FFFFFF,#081029);--yellow:#f7e463;--ytext:light-dark(#6E5A00,#f7e463);--yline:light-dark(#B8A23A,#8a7f2e);--mtext:light-dark(#1F6B78,#7fd0d8);--red:light-dark(#C2410C,#ff7a5c);--redfill:#ff7a5c;--navy:#0b1433}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Red Hat Text","Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Red Hat Display","Helvetica Neue",Arial,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:800;margin-bottom:12px;letter-spacing:-.01em}
+h2{font-size:30px;font-weight:800}
+h3{font-size:21px;font-weight:700;line-height:1.25}
+p{margin:0 0 10px;max-width:70ch}
+a{color:var(--cyan)}
+a:focus-visible,.pin:focus-visible{outline:3px solid var(--ytext);outline-offset:2px}
+code{font-size:14px;background:var(--pane2);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.lead{font-size:19px;color:var(--soft);max-width:62ch}
+.hero{background:var(--deep)}
+.diagram{margin-top:26px;background:var(--pane);border-radius:16px;padding:18px 18px 12px}
+.diagram .scroll{overflow-x:auto}
+.diagram svg{display:block;width:100%;min-width:900px;height:auto}
+.diagram .cap{font-size:14px;color:var(--soft);margin:8px 4px 0;max-width:none}
+.diagram .cap b{color:var(--cyan)}
+svg text{font-family:"Red Hat Text",Arial,sans-serif}
+.box{fill:var(--pane2);stroke:var(--line);stroke-width:2}
+.box.ext{fill:transparent;stroke:var(--faint);stroke-dasharray:6 5}
+.box.store{fill:var(--cyanbg);stroke:var(--cyan)}
+.bt{fill:var(--ink);font-weight:700;font-size:19px}
+.bs{fill:var(--soft);font-size:16px}
+.edge{stroke:var(--faint);stroke-width:2;fill:none}
+.edge.hot{stroke:var(--cyan)}
+.el{fill:var(--soft);font-size:15px;font-weight:700}
+.el.hot{fill:var(--cyan)}
+.pin circle{fill:var(--bg);stroke:var(--faint);stroke-width:2}
+.pin.core circle{fill:var(--cyan);stroke:var(--cyan)}
+.pin text{fill:var(--ink);font-size:14px;font-weight:700;text-anchor:middle}
+.pin.core text{fill:var(--oncyan)}
+.pin:hover circle{stroke:var(--ytext)}
+.top{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--pane);border-radius:16px;padding:20px 22px;display:flex;flex-direction:column}
+.card h2{font-size:21px;margin-bottom:14px}
+.bars{display:grid;gap:12px}
+.bar{display:grid;grid-template-columns:7em minmax(0,1fr);gap:12px;align-items:center;font-size:15px;color:var(--soft)}
+.track{background:var(--deep);border-radius:6px;height:34px;position:relative}
+.fill{position:absolute;inset:0 auto 0 0;border-radius:6px}
+.fill.old{background:var(--redfill)}
+.fill.new{background:var(--cyan)}
+.val{position:absolute;top:50%;transform:translateY(-50%);font-weight:700;color:var(--ink);white-space:nowrap}
+.val.in{right:10px;color:var(--navy)}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
+.figs div{border-top:2px solid var(--line);padding-top:8px}
+.figs b{display:block;font:800 30px/1.1 "Red Hat Display",sans-serif;color:var(--cyan)}
+.figs span{font-size:14px;color:var(--soft);line-height:1.35;display:block;margin-top:2px}
+.small{font-size:13.5px;color:var(--faint);margin:auto 0 0;padding-top:14px;max-width:none}
+.tally{display:flex;height:34px;border-radius:6px;overflow:hidden;margin-bottom:14px}
+.tally span{display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.k-L{background:var(--cyan);color:var(--oncyan)}
+.k-M{background:#2b7f8f;color:#fff}
+.k-O{background:var(--yellow);color:var(--navy)}
+.k-C{background:#c9b84a;color:var(--navy)}
+.keys{display:grid;gap:8px;margin:0;padding:0;list-style:none;font-size:15px}
+.keys li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start;margin:0}
+.keys i{width:14px;height:14px;border-radius:3px;margin-top:5px}
+.keys b{color:var(--ink)}
+.keys span{color:var(--soft)}
+.index{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-top:18px}
+.stage{display:flex;flex-direction:column;gap:6px}
+.stage b{font-size:14px;color:var(--faint);font-weight:600;padding:0 2px 2px}
+.chip{display:flex;gap:8px;align-items:center;text-decoration:none;color:var(--ink);background:var(--pane);border:2px solid transparent;border-radius:8px;padding:8px 10px;font-size:15px;line-height:1.25;min-height:44px}
+.chip.core{border-color:var(--cyan)}
+.chip span{font-weight:700;color:var(--cyan);flex:none;width:1.4em}
+.chip:hover{border-color:var(--ytext)}
+@media(max-width:1000px){.index{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.index{grid-template-columns:minmax(0,1fr)}.figs{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr)}}
+.sec{border-top:1px solid var(--line)}
+.sechead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:6px}
+.sechead p{color:var(--soft);margin:0}
+.dec{background:var(--pane);border-radius:16px;padding:22px 24px;margin-top:18px;border:2px solid transparent;display:grid;grid-template-columns:56px minmax(0,1fr);gap:0 18px}
+.dec.core{border-color:var(--cyan)}
+.dec:target{border-color:var(--ytext)}
+.num{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 22px "Red Hat Display",sans-serif;background:var(--pane2);color:var(--cyan)}
+.dec.core .num{background:var(--cyan);color:var(--oncyan)}
+@media(max-width:600px){.dec{grid-template-columns:minmax(0,1fr);padding:18px}.num{width:40px;height:40px;font-size:19px;margin-bottom:10px}}
+.head{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-bottom:6px}
+.tag{font-size:13px;font-weight:600;padding:3px 9px;border-radius:5px;line-height:1.3}
+.tag.c{background:var(--cyan);color:var(--oncyan)}
+.tag.L,.tag.R{background:var(--cyanbg);color:var(--cyan);border:1px solid var(--cyan)}
+.tag.M{background:transparent;color:var(--mtext);border:1px solid #2b7f8f}
+.tag.O,.tag.C{background:transparent;color:var(--ytext);border:1px solid var(--yline)}
+.who{font-size:14px;color:var(--faint);margin:2px 0 8px}
+.prob{color:var(--soft);font-size:15.5px;margin:6px 0 10px}
+.k{font-size:13px;font-weight:700;color:var(--faint);margin:14px 0 4px}
+.choice{font-size:17px;margin:0}
+.rej{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.rej li{border-left:3px solid var(--red);padding:2px 0 2px 12px;color:var(--soft);font-size:15.5px}
+.rej b{color:var(--ink);font-weight:600}
+.say{background:var(--cyanbg);border-radius:10px;padding:12px 16px;margin:16px 0 4px;max-width:none}
+.say small{display:block;font-size:13px;font-weight:700;color:var(--cyan);margin-bottom:2px}
+.say q{quotes:none;font-size:17px;font-weight:500}
+.fu{display:grid;gap:10px}
+.fu p{margin:0;font-size:15.5px;color:var(--soft)}
+.fu b{display:block;color:var(--ink);font-weight:600}
+.foot{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;color:var(--faint);margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.foot a{font-weight:600}
+.open{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:760px){.open{grid-template-columns:minmax(0,1fr)}}
+.open li{background:var(--pane);border-radius:12px;padding:16px 18px;color:var(--soft);font-size:15.5px}
+.open b{display:block;color:var(--ytext);font-size:16px;margin-bottom:4px}
+footer{color:var(--faint);font-size:15px}
+#side{position:fixed;top:0;left:0;bottom:0;width:290px;overflow-y:auto;background:var(--pane);border-right:1px solid var(--line);padding:68px 16px 24px;font-size:15px;line-height:1.3;z-index:5}
+#side details{margin-bottom:12px}
+#side summary{font-weight:700;cursor:pointer;padding:6px 0;min-height:32px;color:var(--ink)}
+#side a{display:flex;gap:8px;padding:6px 8px;border-radius:6px;text-decoration:none;color:var(--ink)}
+#side a:hover{background:var(--pane2)}
+#side a b{color:var(--cyan);flex:none;min-width:1.4em}
+#side a.c::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--cyan);flex:none;margin:5px 0 0 auto}
+#tog{position:fixed;top:12px;left:12px;z-index:6;font:600 15px "Red Hat Text",Arial,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:2px solid var(--cyan);background:var(--bg);color:var(--ink);cursor:pointer}
+#tog:focus-visible{outline:3px solid var(--ytext);outline-offset:2px}
+#page{margin-left:290px}
+html.shut #side{display:none}
+html.shut #page{margin-left:0}
+header.hero{padding-top:76px}
+@media(max-width:1100px){#page{margin-left:0}#side{box-shadow:0 0 0 100vmax rgba(0,0,0,.35);width:min(320px,88vw)}html:not(.open) #side{display:none}}
+.jump{margin:14px 0 0;color:var(--soft);font-size:16px;max-width:none}
+.jump a{font-weight:600;margin-right:4px}
+.q{background:var(--pane);border-radius:16px;padding:20px 24px;margin-top:16px}
+.q .head{margin-bottom:8px}
+.q ul{margin:6px 0 10px;padding-left:20px;color:var(--soft);font-size:15.5px}
+.q li{margin-bottom:6px;max-width:80ch}
+.q li b{color:var(--ink);font-weight:600}
+.blank{border:2px dashed var(--line);border-radius:10px;padding:12px 16px;color:var(--faint);margin:10px 0;max-width:none}
+.bug{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(2,minmax(0,1fr));gap:6px 24px;background:var(--pane);border-radius:16px;padding:18px 22px;margin-top:14px}
+.bug h3{grid-column:1/-1;font-size:19px;margin-bottom:4px}
+.bug p{font-size:15.5px;color:var(--soft);margin:0 0 6px}
+.bug .k{margin:0 0 2px}
+.st{display:inline-block;font-size:13px;font-weight:700;padding:2px 8px;border-radius:5px;margin-left:8px;vertical-align:middle}
+.st.done{background:var(--cyanbg);color:var(--cyan)}
+.st.open{border:1px solid var(--yline);color:var(--ytext)}
+@media(max-width:760px){.bug{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<button id="tog" aria-controls="side" aria-expanded="true">Contents</button>
+<aside id="side" aria-label="Contents"></aside>
+<div id="page">
+<header class="band hero">
+<div class="wrap">
+<h1>18 decisions that explain market-feed</h1>
+<p class="lead">Live trades stream in from Alpaca, every tick lands in TimescaleDB, the latest price sits in Redis, and one FastAPI API serves both to a terminal dashboard and a React UI. Numbers on the diagram are the decisions below; the 8 in cyan are the core ones to know cold.</p>
+<p class="jump">Jump to: <a href="#whole">Questions about the whole project</a> · <a href="#bugs">Bugs and how they were found</a> · <a href="#d1">The 18 decisions</a> · <a href="#open">Still open</a></p>
+<figure class="diagram" id="arch" style="margin-inline:0">
+<div class="scroll">
+<svg viewBox="0 0 1420 350" role="img" aria-label="Architecture: Alpaca IEX pushes ticks to the WebSocket reader, which calls enqueue. enqueue keeps the newest tick per symbol for Redis, written every 50ms, and queues every tick for TimescaleDB, written every 500ms. FastAPI reads both and clients poll it every second.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--faint)"/></marker><marker id="arh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--cyan)"/></marker></defs>
+<path class="edge" d="M170 180H213" marker-end="url(#ar)"/><text class="el" x="192" y="170" text-anchor="middle">push</text>
+<path class="edge" d="M355 180H398" marker-end="url(#ar)"/>
+<path class="edge hot" d="M560 180C590 180 585 80 613 80" marker-end="url(#arh)"/>
+<path class="edge" d="M560 180C590 180 585 280 613 280" marker-end="url(#ar)"/>
+<path class="edge hot" d="M795 80H848" marker-end="url(#arh)"/><text class="el hot" x="822" y="70" text-anchor="middle">50ms</text>
+<path class="edge" d="M795 280H848" marker-end="url(#ar)"/><text class="el" x="822" y="302" text-anchor="middle">500ms</text>
+<path class="edge hot" d="M1020 80C1048 80 1045 180 1073 180" marker-end="url(#arh)"/>
+<path class="edge" d="M1020 280C1048 280 1045 180 1073 180" marker-end="url(#ar)"/>
+<path class="edge hot" d="M1215 180H1258" marker-end="url(#arh)" stroke-dasharray="5 5"/><text class="el hot" x="1237" y="170" text-anchor="middle">poll</text><text class="el hot" x="1237" y="203" text-anchor="middle">1s</text>
+<rect class="box ext" x="20" y="140" width="150" height="80" rx="12"/><text class="bt" x="36" y="177">Alpaca IEX</text><text class="bs" x="36" y="201">trades + quotes</text>
+<rect class="box" x="215" y="140" width="140" height="80" rx="12"/><text class="bt" x="231" y="177">WebSocket</text><text class="bs" x="231" y="201">reader</text>
+<rect class="box" x="400" y="140" width="160" height="80" rx="12"/><text class="bt" x="416" y="177">enqueue()</text><text class="bs" x="416" y="201">~5µs per tick</text>
+<rect class="box" x="615" y="40" width="180" height="80" rx="12"/><text class="bt" x="631" y="77">Newest tick</text><text class="bs" x="631" y="101">per symbol, dict</text>
+<rect class="box" x="615" y="240" width="180" height="80" rx="12"/><text class="bt" x="631" y="277">Every tick</text><text class="bs" x="631" y="301">queue, max 50k</text>
+<rect class="box store" x="850" y="40" width="170" height="80" rx="12"/><text class="bt" x="866" y="77">Redis</text><text class="bs" x="866" y="101">price now</text>
+<rect class="box store" x="850" y="240" width="170" height="80" rx="12"/><text class="bt" x="866" y="277">TimescaleDB</text><text class="bs" x="866" y="301">history, OHLCV</text>
+<rect class="box" x="1075" y="140" width="140" height="80" rx="12"/><text class="bt" x="1091" y="177">FastAPI</text><text class="bs" x="1091" y="201">one API</text>
+<rect class="box ext" x="1260" y="140" width="140" height="80" rx="12"/><text class="bt" x="1276" y="177">Clients</text><text class="bs" x="1276" y="201">CLI, React</text>
+<g id="pins"></g></svg>
+</div>
+<figcaption class="cap"><b>Cyan path:</b> what a person sees, now about 28ms from tick to Redis, then up to 1s until the next poll. <b>Grey path:</b> history, every tick written in one batch every 500ms. Everything in the middle runs on one asyncio loop (4).</figcaption>
+</figure>
+<div class="top">
+<div class="card">
+<h2>Measured: Redis delay, before and after decision 6</h2>
+<div class="bars">
+<div class="bar"><span>500ms writer</span><div class="track"><div class="fill old" style="width:100%"></div><span class="val in">median 250ms</span></div></div>
+<div class="bar"><span>50ms writer</span><div class="track"><div class="fill new" style="width:11.2%"></div><span class="val" style="left:calc(11.2% + 10px)">28ms</span></div></div>
+</div>
+<div class="figs">
+<div><b>51ms</b><span>p95 delay now, was 480ms</span></div>
+<div><b>~60/s</b><span>Redis writes, was 10/s</span></div>
+<div><b>3 of 3</b><span>planted bugs caught by the tests</span></div>
+</div>
+<p class="small">Time from enqueue until Redis shows that tick or a newer one. Local Redis, 100 synthetic ticks a second, two runs each. Source: <code>docs/results/redis-staleness.txt</code>.</p>
+</div>
+<div class="card">
+<h2>Who decided: own the yellow ones before an interview</h2>
+<div class="tally" role="img" aria-label="2 picked by Laith, 1 mixed, 11 from the original build, 4 Claude's analysis">
+<span class="k-L" style="width:11.1%">2</span><span class="k-M" style="width:5.6%">1</span><span class="k-O" style="width:61.1%">11 from the original build</span><span class="k-C" style="width:22.2%">4</span>
+</div>
+<ul class="keys">
+<li><i class="k-L"></i><div><b>2 picked by Laith</b> <span>from Claude's recommendations: 6 and 7.</span></div></li>
+<li><i class="k-M"></i><div><b>1 mixed</b> <span>16: removing the leaked key from history was Laith's call.</span></div></li>
+<li><i class="k-O"></i><div><b>11 from the original build</b> <span>Marked "review it" until Laith confirms which were his.</span></div></li>
+<li><i class="k-C"></i><div><b>4 Claude's analysis</b> <span>14, 15, 17 and 18, from this session.</span></div></li>
+</ul>
+<p class="small">Owning one means giving its reasoning without reading it.</p>
+</div>
+</div>
+<nav class="index" id="map" aria-label="Decision index"></nav>
+</div>
+</header>
+<section class="band sec" id="whole"><div class="wrap">
+<div class="sechead"><h2>Questions about the whole project</h2><p>Asked in almost every project deep dive, beside “why X and not Y?”. Drafts: say each in your own words.</p></div>
+<div id="qs"></div>
+</div></section>
+<section class="band sec" id="bugs"><div class="wrap">
+<div class="sechead"><h2>Bugs and how they were found</h2><p>“Tell me about a bug” is a near-certain question.</p></div>
+<div id="bugl"></div>
+</div></section>
+<main id="list"></main>
+<section class="band sec" id="open">
+<div class="wrap">
+<div class="sechead"><h2>Still open</h2><p>What's unfinished, stated plainly.</p></div>
+<ul class="open" style="margin-top:14px">
+<li><b>Rotate the Alpaca key</b>Waiting on Alpaca support to reset MFA (email sent from the account address). History is rewritten locally; the force-push is Laith's to run.</li>
+<li><b>Measure batching</b>The README says batching keeps the database from saturating; no number backs it yet. Next: batched against row-by-row inserts into TimescaleDB, which needs the TimescaleDB Docker image.</li>
+<li><b>Known bugs to fix or explain</b>Ticks lost on shutdown and on failed batches, no backfill after reconnects, reconnect giving up for good after 5 abnormal drops, (time, symbol) collisions, quotes mixed into OHLCV, <code>GET /</code> pointing at a missing file, migrations commented out at startup, and the candlestick chart not wired into the web UI.</li>
+<li><b>Stale study guide</b><code>generate_pdf.py</code> still describes the old Redis path; this page replaces it.</li>
+</ul>
+</div>
+</section>
+<footer class="band"><div class="wrap"><p>Each decision lists what it builds on and what builds on it. Code references point to files in the repo. Updated 19 Dec 2026.</p></div></footer>
+</div>
+<script>
+{
+const S=[
+["Ingest",[1,2,3],"From Alpaca's feed to one clean Tick."],
+["Hand-off",[4,5,6,7],"How a tick reaches two stores without the reader ever waiting."],
+["Store",[8,9,10],"History in TimescaleDB, the price now in Redis."],
+["Serve and show",[11,12,13],"One API, and the clients that poll it."],
+["Reliability and scale",[14,15,16],"What fails, what breaks at scale, what to change."],
+["Proof",[17,18],"How the claims on this page were checked."]];
+const W={L:"Laith decided",R:"Laith picked, from Claude's recommendation",O:"From the original build, review it",C:"Claude's analysis, review it",M:"Mixed, see note"};
+const P={1:[154,140],2:[307,140],3:[339,140],4:[544,140],6:[747,40],7:[779,40],5:[779,240],10:[1004,40],8:[972,240],9:[1004,240],11:[1167,140],13:[1199,140],12:[1384,140]};
+const D=[
+{n:1,s:"WebSocket feed",t:"Stream trades and quotes over a WebSocket from Alpaca's free IEX feed",who:"O",from:[],
+pr:"Prices change many times a second. Polling a REST endpoint every second spends a request per symbol each time and misses everything between polls.",
+ch:"One WebSocket to Alpaca's IEX stream, subscribed to trades and quotes for 5 symbols. Alpaca pushes each event as it happens. The free tier only carries IEX, one exchange's slice of US trading, so prices are real but not the whole market.",
+rj:[["Poll a REST endpoint every second","misses ticks between polls and spends a request per symbol each time"],["A paid full-market feed","complete prices, but costs money for a learning project"]],
+say:"Prices are pushed to me over one WebSocket as they happen, instead of me asking for them every second.",
+fu:[["Why IEX and not the full market?","It's the free tier. Trade prices are real, but it's one exchange's view, so volume is far below the whole market and prices can differ slightly from the national best bid and offer."]],
+code:"feed/ws_client.py, config.py"},
+{n:2,s:"Reconnect",t:"Reconnect with exponential backoff, and know the gap it leaves",who:"O",from:[1],
+pr:"Connections drop. Retrying instantly hammers a provider that may be overloaded or restarting, and can get you rate-limited.",
+ch:"Wait 1, 2, 4, 8, then 16 seconds between attempts (31 seconds in all), then give up. Three gaps: the attempt counter only resets after a clean close, so 5 abnormal drops over the app's life stop the feed for good; there's no random jitter; and ticks sent while disconnected are never fetched back.",
+rj:[["Retry immediately in a loop","the fastest way to get rate-limited, aimed at a server that's already struggling"],["Retry forever at a fixed interval","never gives up, but a fixed short retry still hammers during an outage"]],
+say:"Backoff gives the provider time to recover. The gap I'd close next is backfilling the ticks missed while disconnected, over REST.",
+fu:[["What's jitter and why add it?","A random part of the wait. Without it, every client that dropped at the same moment retries at the same moment, and they all hit the recovering server together."],["How would you fill the gap after a reconnect?","Remember the last tick time per symbol, and after reconnecting ask Alpaca's REST API for trades since then. The (time, symbol) key makes re-inserting a tick already stored harmless."]],
+code:"feed/ws_client.py, _run_with_backoff"},
+{n:3,s:"One Tick shape",t:"Turn every message into one validated Tick",who:"O",from:[1],
+pr:"Trades and quotes arrive as different short-keyed JSON (p, bp, ap, as) with nanosecond timestamps Python can't hold, mixed with control messages and the odd malformed one.",
+ch:"normalize() validates each message with Pydantic and returns one Tick: event time, symbol, price as a Decimal, volume, bid, ask and source. A quote's price is the midpoint of bid and ask. Nanoseconds are cut to microseconds. Anything malformed is logged and dropped, never crashing the reader.",
+rj:[["Pass raw dicts through","every later stage has to know Alpaca's field names, and a bad message fails deep inside a database insert"],["Floats for prices","0.1 + 0.2 isn't exactly 0.3 in floating point; Decimal keeps cents exact"]],
+say:"Everything after the reader speaks one shape, so Alpaca's format lives in one file and a bad message is dropped at the door.",
+fu:[["Why price a quote at the midpoint?","A quote has no trade price, only what buyers bid and sellers ask. The midpoint is the usual single number for what it's worth now. The catch: it shares a column with trade prices, so OHLCV mixes the two (8)."]],
+code:"feed/normalizer.py"},
+{n:4,s:"One asyncio loop",t:"Run everything on one asyncio event loop with async drivers",core:1,who:"O",from:[],
+pr:"The app waits on the network almost all the time: Alpaca, Postgres, Redis and HTTP clients. One synchronous database call would freeze the whole process for its 5 to 50ms, the WebSocket reader included.",
+ch:"One event loop runs four tasks: the HTTP server, the WebSocket reader, the 500ms database loop and the 50ms Redis loop. asyncpg and redis.asyncio never block: an await pauses only its own task while the loop runs the others.",
+rj:[["Threads with synchronous drivers","works, but shared state needs locks and the GIL gives no speedup for this work anyway"],["Separate processes for feed, writers and API","real isolation, but needs a message broker between them that this size doesn't need yet"]],
+say:"It's I/O-bound, so one event loop with async drivers lets the reader, the writers and the API share one thread without blocking each other.",
+fu:[["Does await block?","It pauses the task that awaits until the reply comes back; the loop runs every other task meanwhile. A synchronous call with no await is what freezes everything."],["Why does the queue need no lock?","All tasks share one thread and only switch at an await. enqueue() has none, so it can't be interrupted halfway. That's single-thread safety: asyncio.Queue itself isn't thread-safe."]],
+code:"main.py lifespan, feed/ingestor.py"},
+{n:5,s:"Queue + 500ms batches",t:"A queue between the reader and the database, drained every 500ms into one INSERT",core:1,who:"O",from:[4],
+pr:"If the reader inserted each tick itself, it would wait 5 to 50ms per tick; at a few hundred ticks a second it falls behind and Alpaca's buffer fills. And one insert per tick means one round trip and one commit each.",
+ch:"The reader puts each tick on an in-memory queue in microseconds. Every 500ms the ingestor drains it and writes everything in one INSERT ... ON CONFLICT DO NOTHING. The queue holds at most 50,000 ticks; past that, new ticks are dropped with a warning instead of memory growing until the process dies.",
+rj:[["Insert each tick from the reader","the reader waits on every write and falls behind"],["A background insert task per tick","the reader doesn't wait, but hundreds of inserts fight over 30 pool connections: a hidden queue with no batching and no limit"]],
+say:"The queue means the reader never waits on the database, and it lets me turn 500ms of ticks into one insert and one commit.",
+fu:[["What does the 50,000 cap trade away?","Completeness. If the database stays slow, ticks are dropped instead of memory growing. Every backpressure choice gives up freshness, completeness or cost."],["Have you measured the batching gain?","Not yet. It's the next measurement: batched against row-by-row inserts into TimescaleDB."]],
+code:"feed/ingestor.py: enqueue, run_ingestor, _flush_batch"},
+{n:6,s:"Redis every 50ms",t:"Redis gets only the newest tick per symbol, written every 50ms by its own loop",core:1,who:"R",from:[5,10],
+note:"Laith chose to change the code rather than only fix the docs, and confirmed Claude's recommendation of a dict plus a 50ms loop. Keeping ticks for a retry after a failed Redis write was Claude's call.",
+pr:"Redis used to be written inside the 500ms database loop, so a price sat in Redis up to 500ms old while the docs said it was written immediately. Measured: median 250ms, max 508ms.",
+ch:"enqueue() also keeps the newest tick per symbol in a dict (a newer tick replaces the older one), and a separate loop writes that dict to Redis every 50ms in one pipelined round trip. Measured: median 28ms, p95 51ms, about 60 Redis writes a second. enqueue() still never awaits; it takes about 5µs.",
+rj:[["Write Redis on every tick in the reader","the reader waits about 0.2ms per tick, and up to the 5 second connect timeout if Redis restarts, stalling the feed"],["A second queue for Redis","keeps every tick, but Redis only needs the latest; a dict holds at most one entry per symbol however busy the market"]],
+say:"Redis only answers what the price is now, so it gets the newest tick per symbol every 50ms; the database gets every tick every 500ms.",
+fu:[["Why a dict and not a queue?","A queue keeps every tick in order, which history needs. For now, the 39 ticks before the 40th would be overwritten anyway, so replacing them in memory is correct and caps memory at 5 entries."],["Why 50ms?","It makes Redis far faster than the 1 second client poll, so Redis is never the slow part, while capping writes at 20 a second per symbol. Going lower adds writes for a difference no client can see."]],
+code:"feed/ingestor.py: _record_latest, flush_latest_prices, run_redis_writer"},
+{n:7,s:"Event time",t:"Order and stamp prices by when they happened, not when they arrived",core:1,who:"R",from:[3,6],
+note:"Part of the design Laith confirmed with decision 6. Claude recommended it.",
+pr:"Ticks arrive out of order: a quote stamped .010 can land after a trade stamped .020. And Redis stamped last_updated with the write time, so yesterday's close fetched at startup looked like it changed a second ago.",
+ch:"Every comparison uses the tick's own time. Within a 50ms window the newest tick wins; across windows, a tick older than what Redis already holds is skipped. last_updated is now the tick's time, and the startup REST fill-in stamps the trade's real time.",
+rj:[["Last arrival wins","simple, but a late quote can put an older price back into Redis"],["A Redis Lua script that compares times","needed if several processes wrote Redis; with one writer, an in-memory check is simpler and costs Redis nothing"]],
+say:"Prices are ordered by when they happened, so a late message can't send the price backwards and an old price never looks fresh.",
+fu:[["What if two ticks have the same timestamp?","The later arrival wins. Either is a valid now; what matters is that an older one can't win."],["Where else does event time matter here?","OHLCV buckets use the tick's time, so a late tick still lands in the right minute once it reaches the database."]],
+code:"feed/ingestor.py, cache/redis_client.py: _price_mapping, feed/rest_client.py"},
+{n:8,s:"TimescaleDB + OHLCV",t:"TimescaleDB, so time ranges and OHLCV bars are computed inside the database",core:1,who:"O",from:[],
+pr:"Every history question is a time range for one symbol, grouped into bars. Plain Postgres has no first() or last() aggregate for a bar's open and close, and a range scan's index covers all of history.",
+ch:"A hypertable splits ticks into time chunks (7 days by default), so a range query skips chunks outside it. /history runs time_bucket() with first(price, time), max, min, last(price, time) and sum(volume), for 1m, 5m, 15m, 1h or 1d bars. An hour of 1m bars is 60 rows over the wire instead of every tick.",
+rj:[["Plain PostgreSQL","works at this size, but bars need window functions or array tricks, and range scans grow with history"],["Fetch raw ticks and aggregate in Python","ships every tick over the network to produce 60 rows"]],
+say:"Range queries and bars are what this data is for, so I used a time-series extension of Postgres and let the database build the bars.",
+fu:[["What's wrong with the bars today?","Quotes and trades share the price column, so quote midpoints feed into open, high, low and close while volume only comes from trades. Filtering source = 'trade' fixes it. Also, the web UI's candlestick chart that calls /history isn't wired in."],["How would it scale?","Bars are recomputed from raw ticks on every request. Continuous aggregates build them as ticks arrive, so a query reads a small precomputed view."]],
+code:"db/migrations/versions/001_initial.py, api/history.py"},
+{n:9,s:"Schema and duplicates",t:"Key ticks on (time, symbol) and ignore duplicates",who:"O",from:[8],
+pr:"A hypertable needs its time column in every unique key, and a retried batch shouldn't create duplicate rows.",
+ch:"Primary key (time, symbol), an index on (symbol, time DESC) for latest-per-symbol and range reads, prices as Numeric(18, 6), and ON CONFLICT DO NOTHING on insert. Re-inserting the same batch is harmless. The cost: two different ticks for one symbol in the same microsecond, such as a trade and a quote, collide and the second is silently dropped.",
+rj:[["A generated id as the key","every row unique, but TimescaleDB needs time in the key, and retries would duplicate rows"],["ON CONFLICT DO UPDATE","the last write wins instead of the first, but still one row per microsecond"]],
+say:"The key makes retries safe, and I know its cost: a trade and a quote in the same microsecond collide, so I'd add the source or a sequence number to it.",
+fu:[["How would you fix the collisions?","Make the key (time, symbol, source), or use a per-message sequence number, so distinct events never collide while a retried batch still does."]],
+code:"db/models.py, feed/ingestor.py: _flush_batch"},
+{n:10,s:"Redis for now",t:"Redis holds the latest price; the database is the fallback",core:1,who:"O",from:[4],
+pr:"Every client poll reads the latest price for every symbol. Asking Postgres each time costs a round trip, a pool slot and an index scan, times clients and symbols, every second.",
+ch:"One Redis hash per symbol (price:AAPL with price, bid, ask, volume, last_updated, source). /tickers reads every symbol in one pipeline. /prices reads Redis first and falls back to TimescaleDB if Redis is empty, so a Redis restart costs speed, not correctness.",
+rj:[["Query Postgres for the latest row every time","correct, but adds database load for every client every second"],["Keep latest prices in the API's memory","fastest, but lost on restart and not shared between API processes"]],
+say:"Redis answers now from memory; TimescaleDB answers what happened, and backs Redis up when it's empty.",
+fu:[["What if Redis and the database disagree?","Redis is normally ahead by up to about 450ms: ticks reach it within 50ms but wait up to 500ms for the database. Fine for a display; for trading, the database would have to be the record before acting."],["Why a hash and not a JSON string?","Each field is readable in redis-cli and can be read or written on its own."]],
+code:"cache/redis_client.py, api/prices.py, api/tickers.py"},
+{n:11,s:"One API",t:"One FastAPI service, and every client goes through it",who:"O",from:[8,10],
+pr:"A terminal dashboard and a web UI both need prices, history and health. If each read Redis and the database directly, the reads and fallbacks would be written twice.",
+ch:"FastAPI exposes /health, /tickers, /prices/{ticker}, /history/{ticker} and /ticks/{ticker}. The CLI dashboard reads the API, not Redis, so it exercises the same path as any client. CORS allows the Vite dev server.",
+rj:[["Clients read Redis and the database directly","faster for one client, but each repeats the fallbacks and needs database credentials"],["GraphQL","flexible queries, but five fixed reads don't need them"]],
+say:"The API is the only way in, so the dashboard tests the same code path a real client uses.",
+fu:[["What's broken in the API today?","GET / serves ui/index.html, which doesn't exist, so it errors. There's no authentication either: fine on a laptop, not in production."]],
+code:"main.py, api/, cli/dashboard.py"},
+{n:12,s:"Polling, not push",t:"Clients poll every second instead of receiving pushes",core:1,who:"O",from:[11],
+pr:"Prices change many times a second, but a client only learns of it when it asks. The poll interval sets the worst-case delay.",
+ch:"The dashboard and the web price board poll every second; health and raw ticks every 5 seconds. Simple and stateless. Measured result: Redis is now about 28ms behind, but the poll adds up to 1,000ms, so polling dominates what a person sees. Each CLI dashboard makes about 7 requests a second (tickers, health and one price per symbol).",
+rj:[["Push over a WebSocket or Server-Sent Events","no polling delay, but the server holds connections and fans updates out"],["Poll faster, every 100ms","ten times the requests from every client"]],
+say:"Polling was the simple first version. After measuring, it's the biggest delay left, so push is the next step.",
+fu:[["How would push work here?","The 50ms Redis writer already knows when a price changes. Publish those changes and have a WebSocket endpoint forward them to each client, only for the symbols it shows."],["SSE or WebSocket?","Server-Sent Events fit one-way price updates and reconnect on their own; a WebSocket is worth it when clients also send messages, like changing subscriptions."]],
+code:"cli/dashboard.py, frontend/src/components/PriceBoard.tsx"},
+{n:13,s:"Health",t:"Health reports healthy or degraded, but connected isn't fresh",who:"O",from:[2],
+pr:"People and the UI need to know whether the system works, and a WebSocket can stay open while data stops arriving.",
+ch:"/health checks the database with SELECT 1 and Redis with PING; healthy needs both. feed_connected is reported but doesn't change the status. The gap: it reports the socket, not whether ticks are flowing, and once the backoff gives up it stays false with nothing restarting the feed.",
+rj:[["Only report up or down","hides which part failed"],["Count the feed in the status","right idea, but there are no ticks outside market hours, so it needs a market-hours rule"]],
+say:"Health checks each store; the next step is checking freshness, the age of the last tick, instead of trusting that the socket is open.",
+fu:[["How would you catch a silent feed?","Track the last tick time per symbol (the ingestor already does) and report stale when it's older than a threshold during market hours."]],
+code:"api/health.py"},
+{n:14,s:"What can be lost",t:"What can be lost, and where",core:1,who:"C",from:[2,5,9],
+pr:"The most predictable pipeline question is what happens to the data when something fails. Claiming nothing is lost would be wrong.",
+ch:"To the database, delivery is at most once. A tick is lost when the queue passes 50,000 (on purpose), when a database write fails (that batch is logged and dropped), when the app stops (the last batch isn't flushed), during a reconnect (nothing is backfilled), and when two ticks share (time, symbol) (one is ignored). A failed Redis write is retried on the next 50ms window.",
+rj:[["Promise exactly-once","not true here, and a red flag when said loosely"],["Make every path lossless now","needs a durable log such as Kafka and backfill: right for trading, too much for a display"]],
+say:"To the database it's at-most-once today, and I can name the five places a tick can be lost and the fix for each.",
+fu:[["Which would you fix first?","Flush on shutdown and keep a failed batch for retry: a few lines each. Then backfill after reconnects, then the key collisions."],["What would at-least-once take?","Keep each batch until its insert commits and retry it. The (time, symbol) key already makes a retried batch safe."]],
+code:"feed/ingestor.py, feed/ws_client.py, main.py"},
+{n:15,s:"At 10x and 100x",t:"What breaks first at 10x and 100x",who:"C",from:[5,8,12],
+pr:"Would you make the same choices with ten times the traffic? It comes up in nearly every project discussion.",
+ch:"At 10x clients or symbols, polling breaks first (7 requests a second per dashboard, times every client), then bar queries scanning raw ticks. Fixes: push, and continuous aggregates. At 100x, one process with one WebSocket is the limit: split symbols across feed processes that publish to Kafka or Redis Streams, with several writers consuming. Batching and the Redis dict already absorb more ticks.",
+rj:[["Add Kafka now","the right shape at 100x, but many moving parts for 5 symbols"],["One bigger machine","buys time, but one process and one socket stay a single point of failure"]],
+say:"Polling breaks first, then bar queries; at 100x I'd split the feed across processes behind a log like Kafka.",
+fu:[["Why does the Redis path already scale?","Writes are capped at one per symbol per 50ms however many ticks arrive, so a busier market doesn't mean more Redis writes."]],
+code:"README.md: What Production Would Add"},
+{n:16,s:"Do differently",t:"What I'd do differently",who:"M",from:[9,12,14],
+note:"Removing the key from git history was Laith's call (option B). Claude had recommended rotating only. The rest of the list is Claude's analysis.",
+pr:"Asked at the end of almost every project discussion, and it needs a different answer from what you learned.",
+ch:"Keep secrets out of the repo from the first commit: paper keys were committed in .env.example, then removed from history and sent for rotation. Measure before writing latency claims: the docs said 10 to 25ms end to end while clients poll once a second. Key ticks so distinct events can't collide. Push instead of poll. Flush on shutdown and backfill after reconnects.",
+rj:[["Rotate the key only","Claude's recommendation: once rotated, a dead key in history is harmless and no force-push is needed"],["Make the repo private","hides it from the people it's meant for"]],
+say:"I committed a paper key in my first push, rotated it and removed it from history, and now secrets only live in an ignored .env file.",
+fu:[["Why rewrite history if rotating is enough?","Rotating makes the key useless; removing it means a reviewer can't find it in the first commit. It cost a force-push and new commit ids, and GitHub's cached copy needs a support request to clear."],["What did you learn, as opposed to what you'd change?","That numbers in docs drift from the code unless they're measured: the Redis claim was off by about 250ms."]],
+code:".env.example, docs/results/redis-staleness.txt"},
+{n:17,s:"Tests that can fail",t:"Unit tests with mocks, and proof that they catch bugs",who:"C",from:[6,7],
+pr:"A suite that passes whatever the code does proves nothing. These tests mock Redis and the database, so they need no infrastructure but can drift from reality.",
+ch:"40 unit tests, 12 of them new for the Redis path: late ticks, failed writes and retries, ticks arriving during a write, and the database loop no longer touching Redis. To show they can fail, the code was broken three ways on purpose and each break failed a test. A live run against a real Redis checks what mocks can't.",
+rj:[["Only integration tests against real services","catch more, but need Docker and run slowly"],["Trust coverage numbers","coverage shows code ran, not that a wrong answer would fail"]],
+say:"I broke the code on purpose three ways to make sure the tests catch it, then checked against a real Redis.",
+fu:[["What isn't tested?","The SQL: time_bucket and the inserts only run against mocks, and the WebSocket client has no tests. An integration test against a TimescaleDB container would close that."]],
+code:"tests/test_ingestor.py, scripts/measure_redis_staleness.py"},
+{n:18,s:"Measuring honestly",t:"Measure every tick, not just the winners",who:"C",from:[6],
+pr:"The first staleness measurement reported a 30ms median for the 500ms schedule, which can't be right if ticks arrive at random.",
+ch:"It only timed the price that won each window, and the winner is always the newest tick. Counting every tick, each delivered when Redis shows it or a newer one, gives medians of about 250ms (500ms schedule) and 28ms (50ms schedule). Both versions are recorded in the results file.",
+rj:[["Time only the prices that show up","survivor bias: it ignores the ticks that waited longest"],["Trust the theory","half the interval is the expectation, but only a measurement shows the code matches it"]],
+say:"My first measurement was biased toward the newest tick; once I counted every tick, the median matched the theory of half the interval.",
+fu:[["Why is the median about half the interval?","Ticks arrive at random, so on average one waits half a window for the next write: 250 of 500ms, 25 of 50ms (28 measured, with the write and the reader's own polling added)."]],
+code:"docs/results/redis-staleness.txt"}];
+const by={};D.forEach(d=>{by[d.n]=d;d.to=[]});
+D.forEach(d=>d.from.forEach(f=>by[f].to.push(d.n)));
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const ref=ns=>ns.map(n=>`<a href="#d${n}">${n} ${esc(by[n].s)}</a>`).join(", ");
+document.getElementById("pins").innerHTML=Object.entries(P).map(([n,[x,y]])=>`<a class="pin${by[n].core?" core":""}" href="#d${n}"><title>${n}: ${esc(by[n].s)}</title><circle cx="${x}" cy="${y}" r="15"/><text x="${x}" y="${y+4.5}">${n}</text></a>`).join("");
+document.getElementById("map").innerHTML=S.map(([name,ns])=>`<div class="stage"><b>${esc(name)}</b>${ns.map(n=>`<a class="chip${by[n].core?" core":""}" href="#d${n}"><span>${n}</span>${esc(by[n].s)}</a>`).join("")}</div>`).join("");
+document.getElementById("list").innerHTML=S.map(([name,ns,blurb])=>`<section class="band sec"><div class="wrap"><div class="sechead"><h2>${esc(name)}</h2><p>${esc(blurb)}</p></div>${ns.map(n=>{const d=by[n];return `<article class="dec${d.core?" core":""}" id="d${n}">
+<div class="num">${n}</div><div>
+<div class="head"><h3>${esc(d.t)}</h3></div>
+<div class="head">${d.core?'<span class="tag c">Core</span>':""}<span class="tag ${d.who}">${esc(W[d.who])}</span></div>
+${d.note?`<p class="who">${esc(d.note)}</p>`:""}
+<p class="prob">${esc(d.pr)}</p>
+<p class="k">The choice</p><p class="choice">${esc(d.ch)}</p>
+<p class="k">Rejected</p><ul class="rej">${d.rj.map(([o,w])=>`<li><b>${esc(o)}:</b> ${esc(w)}</li>`).join("")}</ul>
+<p class="say"><small>Say it</small><q>${esc(d.say)}</q></p>
+<p class="k">Likely follow-ups</p><div class="fu">${d.fu.map(([q,a])=>`<p><b>${esc(q)}</b>${esc(a)}</p>`).join("")}</div>
+<div class="foot">${d.from.length?`<span>Builds on: ${ref(d.from)}</span>`:""}${d.to.length?`<span>Leads to: ${ref(d.to)}</span>`:""}<span>Code: ${esc(d.code)}</span></div>
+</div></article>`}).join("")}</div></section>`).join("");
+const Q=[
+{q:"Walk me through it in two minutes.",tag:"Draft, say it in your own words",a:[
+"<b>The problem:</b> live trades and quotes for 5 stocks from Alpaca, and two readers that want different things. History wants every tick; the live price board wants the newest price as fresh as possible. The WebSocket reader must never wait on a write.",
+"<b>What I built:</b> one asyncio app. The reader hands each tick to enqueue() in about 5µs. Every 500ms one INSERT writes all queued ticks to TimescaleDB, and every 50ms the newest tick per symbol goes to Redis. FastAPI serves both to a terminal dashboard and a React UI.",
+"<b>What I found:</b> the docs said Redis was written immediately. Measured, the price was a median 250ms old, because Redis rode the 500ms database loop. A separate 50ms writer brought it to 28ms median, 51ms p95.",
+"<b>Why trust it:</b> 40 unit tests, three deliberate breaks each caught by a test, and a live measurement against a real Redis that counts every tick."],links:[5,6,7,18]},
+{q:"How much of this did AI write, and what did you do?",tag:"Yours to answer",a:[
+"Every guide says the same: answer plainly, then show ownership. Say what the AI did, what you decided or changed, and how you checked it. Dodging reads worse than honest AI use; the real test is whether you can explain every part, which is what this page is for.",
+"Facts you can use: decisions 6 and 7 were your picks from options laid out with trade-offs. Removing the leaked key from history was your call, against the recommendation. Every number on this page comes from a test run or a stored measurement."],blank:"Write your answer here before the interview, in your own words.",links:[6,7,16]},
+{q:"Which decision turned out wrong, and how did you find out?",a:[
+"<b>Writing Redis inside the 500ms database loop.</b> The docs claimed “immediately”; a measurement showed a median 250ms, up to about 508ms. Replaced by a 50ms writer of the newest tick per symbol.",
+"<b>Stamping last_updated with the write time.</b> Yesterday’s close, fetched at startup, looked a second old. It now carries the tick’s own time.",
+"<b>My first staleness measurement.</b> It timed only the price that won each window and reported 30ms for the 500ms writer. Counting every tick gave 250ms, which matches half the interval.",
+"<b>Committing paper keys in .env.example.</b> Found while reviewing the repo; history rewritten and rotation requested."],links:[6,7,18,16]},
+{q:"What was the hardest problem, and what evidence cracked it?",a:[
+"Making the latest price fresh without making the reader wait. The chain: the docs claimed Redis was written immediately; the code showed Redis rode the 500ms database batch; a live measurement put the median at 250ms. Writing Redis per tick would make the reader wait (about 0.2ms per tick, up to the 5 second connect timeout if Redis restarts). So the fix keeps only the newest tick per symbol and writes it every 50ms: 28ms median, measured again.",
+"The subtle part was ordering. Ticks arrive out of order, so every comparison uses the tick’s own time, and a late tick can’t send the price backwards."],links:[4,6,7]},
+{q:"What test failed to catch a problem, and what changed afterwards?",a:[
+"The unit tests mock Redis and the database, and they all passed while Redis was a median 250ms behind: no test checked freshness. A live script now measures it against a real Redis.",
+"That script’s first version was itself biased toward the newest tick. Its method now counts every tick, and both runs are kept in docs/results/redis-staleness.txt.",
+"To check the new tests can fail, the code was broken three ways on purpose; each break failed a test.",
+"Still untested: the SQL and the WebSocket client. Next is an integration test against TimescaleDB in Docker."],links:[17,18]},
+{q:"What would change at 10× and 100× the scale?",tag:"Claude’s analysis, review it",a:[
+"<b>What breaks first: polling.</b> Each CLI dashboard makes about 7 requests a second, so 10× the clients is 10× the requests, for prices already sitting in Redis. Fix: push changes from the 50ms writer over Server-Sent Events.",
+"<b>Next: candle queries</b> scan raw ticks with time_bucket. Fix: TimescaleDB continuous aggregates.",
+"<b>What doesn’t break:</b> Redis writes are capped at one per symbol per 50ms however busy the market, and the database gets one insert per 500ms.",
+"<b>At 100×:</b> one process with one WebSocket is the limit. Split symbols across feed processes that publish to Kafka or Redis Streams, with several writers consuming."],links:[12,15,5,6]},
+{q:"What are the limits, and what would you do next?",a:[
+"The free IEX feed is one exchange’s slice of US trading, so volume is far below the whole market.",
+"To the database, delivery is at most once: a failed batch and the last batch on shutdown are lost, and reconnects leave a gap.",
+"The backoff counter only resets after a clean close, so 5 abnormal drops over the app’s life stop the feed for good.",
+"OHLCV mixes quote midpoints with trades, and (time, symbol) collisions drop ticks.",
+"Next, in order: flush on shutdown and retry failed batches; reset the backoff and backfill gaps; push instead of poll; measure the batching gain."],links:[14,2,9,16]},
+{q:"Is it exactly-once?",tag:"The pipeline sceptic’s question",a:[
+"No, and I wouldn’t claim it. To the database it’s at most once today, and I can name the five places a tick is lost.",
+"At-least-once only needs each batch kept until its insert commits, then retried. The (time, symbol) key with ON CONFLICT DO NOTHING makes a retry safe, so at-least-once plus deduplication is a few lines away.",
+"Exactly-once end to end would need a durable log such as Kafka plus backfill from the provider: right for trading, more than a price display needs."],links:[14,9,5]}];
+const B=[
+["Redis was a median 250ms behind","Redis was written inside the 500ms database loop, while the docs said immediately.","Reading the ingestor against the README, then a live measurement against a local Redis.","The newest tick per symbol is written by its own 50ms loop: 28ms median.",1,6],
+["Old prices looked fresh","last_updated was the write time, so yesterday’s close fetched at startup looked a second old.","Tracing where last_updated was set while changing the Redis path.","It now carries the tick’s own time, and the startup fill-in stamps the trade’s real time.",1,7],
+["A measurement that beat theory","The first staleness script timed only the price that won each window: 30ms for a 500ms schedule.","The number beat half the interval, which random arrivals can’t do.","Count every tick; both runs are recorded.",1,18],
+["Keys in the first commit",".env.example held real paper-trading keys.","Reviewing the repo before presenting it.","History rewritten; rotation requested from Alpaca; secrets now live only in the ignored .env.",2,16],
+["The feed can stop for good","The reconnect counter resets only after a clean close, so 5 abnormal drops over the app’s life exhaust it.","Reading the backoff loop while preparing the reconnect decision.","Reset the counter after a connection that stays up.",0,2],
+["Ticks lost on shutdown and on failed batches","Stopping the app drops the last batch; a failed insert is logged and dropped.","Walking every failure path for “what can be lost”.","Flush on shutdown; keep a failed batch and retry it.",0,14],
+["Distinct ticks silently dropped","A trade and a quote with the same (time, symbol) collide on the primary key, and ON CONFLICT DO NOTHING keeps one.","Reading the schema against the insert.","Add the tick type to the key.",0,9],
+["An example config that wouldn’t parse","SYMBOLS in .env.example is comma separated, but pydantic-settings expects JSON for a list.","Reading config.py against .env.example.","Write the example as JSON.",0,1],
+["The home page points at a missing file","GET / serves ui/index.html, which doesn’t exist.","Reading main.py’s routes.","Serve the React build, or remove the route.",0,11]];
+document.getElementById("qs").innerHTML=Q.map((x,i)=>`<article class="q" id="q${i+1}"><div class="head"><h3>${esc(x.q)}</h3>${x.tag?`<span class="tag O">${esc(x.tag)}</span>`:""}</div><ul>${x.a.map(t=>`<li>${esc(t).replace(/&lt;b&gt;/g,"<b>").replace(/&lt;\/b&gt;/g,"</b>")}</li>`).join("")}</ul>${x.blank?`<p class="blank">${esc(x.blank)}</p>`:""}${x.links.length?`<div class="foot"><span>See: ${ref(x.links)}</span></div>`:""}</article>`).join("");
+document.getElementById("bugl").innerHTML=B.map(([t,w,f,x,done,l],i)=>`<article class="bug" id="b${i+1}"><h3>${esc(t)}<span class="st ${done==1?"done":"open"}">${["Not fixed yet","Fixed","In progress"][done]}</span></h3><div><p class="k">What happened</p><p>${esc(w)}</p></div><div><p class="k">How it was found</p><p>${esc(f)}</p></div><div><p class="k">${done==0?"Fix to make":"Fix"}</p><p>${esc(x)}</p><div class="foot" style="margin-top:4px;padding-top:6px"><span>See: ${ref([l])}</span></div></div></article>`).join("");
+const QS=["Two-minute walkthrough","What did you do, and what did AI write?","A decision that turned out wrong","The hardest problem","A test that missed something","At 10× and 100× the scale","Limits and what’s next","Is it exactly-once?"];
+const grp=(t,items,open)=>`<details${open?" open":""}><summary>${t}</summary>${items}</details>`;
+document.getElementById("side").innerHTML=`<a href="#arch"><b></b>How it fits together</a>`+
+grp("Whole-project questions",QS.map((t,i)=>`<a href="#q${i+1}"><b>${i+1}</b>${esc(t)}</a>`).join(""),1)+
+grp("Bugs",B.map((b,i)=>`<a href="#b${i+1}"><b>${i+1}</b>${esc(b[0])}</a>`).join(""),0)+
+S.map(([name,ns])=>grp(esc(name),ns.map(n=>`<a class="${by[n].core?"c":""}" href="#d${n}"><b>${n}</b>${esc(by[n].s)}</a>`).join(""),1)).join("")+
+`<a href="#open"><b></b>Still open</a>`;
+const root=document.documentElement,tog=document.getElementById("tog"),wide=matchMedia("(min-width:1101px)");
+const isOpen=()=>wide.matches?!root.classList.contains("shut"):root.classList.contains("open");
+const sync=()=>tog.setAttribute("aria-expanded",isOpen());
+tog.onclick=()=>{if(wide.matches)root.classList.toggle("shut");else root.classList.toggle("open");sync()};
+document.getElementById("side").addEventListener("click",e=>{if(e.target.closest("a")&&!wide.matches){root.classList.remove("open");sync()}});
+document.addEventListener("keydown",e=>{if(e.key=="Escape"&&root.classList.contains("open")){root.classList.remove("open");sync()}});
+wide.addEventListener("change",sync);sync();
+}
+</script>
+</body>
+</html>

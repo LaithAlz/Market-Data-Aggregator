@@ -1,0 +1,12 @@
+<section id="tests" hidden>
+<p class="backup">Backup</p>
+<h2>Tests that can fail</h2>
+<ul class="plain">
+<li><b>40 unit tests pass</b>, 16 of them on the ingestor: late ticks, failed writes and retries, ticks arriving during a write.</li>
+<li><b>Broken three ways on purpose:</b> no late-tick check, no retry after a failed write, write time instead of tick time. Each break failed a test.</li>
+<li><b>Checked against a real Redis</b>, for what mocks can’t show.</li>
+<li><b>Not covered yet:</b> the SQL and the WebSocket client. Next is an integration test against TimescaleDB in Docker.</li>
+</ul>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>A suite that passes whatever the code does proves nothing, so I made sure these can fail. The tests mock Redis and the database, so they need no infrastructure but can drift from reality; that’s why the live Redis run matters, and why the SQL is the honest gap.</aside>
+</section>

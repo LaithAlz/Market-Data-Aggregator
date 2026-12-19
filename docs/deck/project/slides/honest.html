@@ -1,0 +1,18 @@
+<section id="honest" class="tint">
+<p class="eyebrow">How I kept it honest</p>
+<h2>Every claim is backed by a test or a measurement</h2>
+<div class="bigs">
+<div class="bigc in" style="--i:0"><p class="bn">40</p><p class="bt2">unit tests pass, 12 of them new for the Redis path</p></div>
+<div class="bigc in" style="--i:1"><p class="bn">3 of 3</p><p class="bt2">bugs planted on purpose, each caught by a test</p></div>
+<div class="bigc in" style="--i:2"><p class="bn">2</p><p class="bt2">measurement runs kept: the biased first one and the fix</p></div>
+</div>
+<div class="know in" style="--i:3"><p class="kk">NOT COVERED YET</p><p class="kt">The SQL and the WebSocket client. Next: an integration test against TimescaleDB in Docker.</p></div>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>How I know any of this is right. 40 unit tests pass, and 12 of them are new for the Redis path: late ticks, failed writes and retries, ticks arriving during a write.
+
+A suite that passes whatever the code does proves nothing, so I broke the code three ways on purpose: removed the late-tick check, removed the retry after a failed write, and stamped write time instead of tick time. Each break failed a test.
+
+And I kept both measurement runs, including the first one, which was wrong. There’s a backup slide on that.
+
+The honest gap: the tests mock Redis and the database, so the SQL and the WebSocket client aren’t tested. An integration test against TimescaleDB in Docker is next.</aside>
+</section>

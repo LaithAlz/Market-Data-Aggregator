@@ -1,0 +1,14 @@
+<section id="wrong" hidden>
+<p class="backup">Backup</p>
+<h2>Where I was wrong, and how I caught it</h2>
+<table class="tbl" style="font-size:28px">
+<tr><th style="width:36%">What went wrong</th><th style="width:30%">How I caught it</th><th style="width:34%">What changed</th></tr>
+<tr><td>Docs said Redis was written immediately</td><td>Measured: a median 250ms</td><td>Its own 50ms writer: 28ms</td></tr>
+<tr><td>last_updated was the write time</td><td>Tracing it while changing Redis</td><td>It carries the tick’s own time</td></tr>
+<tr><td>My first measurement said 30ms for a 500ms writer</td><td>It beat half the interval, which can’t happen</td><td>Count every tick; keep both runs</td></tr>
+<tr><td>Docs said 10 to 25ms end to end</td><td>Clients poll once a second</td><td>Latency budget rewritten with the poll</td></tr>
+<tr><td>Paper keys committed in .env.example</td><td>Reviewing the repo</td><td>History rewritten; rotation requested</td></tr>
+</table>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>If asked what I got wrong. Each of these was caught by checking a claim against evidence, not by luck. The first is the one the whole talk is built on. The third is my favourite: a number that beats the theory is a bug in the measurement until proven otherwise.</aside>
+</section>

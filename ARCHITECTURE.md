@@ -34,13 +34,15 @@ The `time_bucket()` function and `first()`/`last()` aggregates are implemented i
 
 ## The Redis + DB Dual-Write Pattern
 
-Every tick that arrives from Alpaca is written to two stores:
+Every tick that arrives from Alpaca goes down two paths, on two schedules:
 
 ```
-Tick
- ├── Redis:  SET price:AAPL {price, bid, ask, ...}    (immediate, ~0.2ms)
- └── Queue → Batch flush every 500ms → TimescaleDB    (delayed, ~50ms)
+enqueue(tick)                                   (in memory, ~5µs, never awaits)
+ ├── _latest dict: newest tick per symbol  → Redis every 50ms, one pipelined HSET per symbol
+ └── _queue: every tick                    → TimescaleDB every 500ms, one bulk INSERT
 ```
+
+Redis needs only the newest price, so older ticks are replaced in the dict before they're ever written. TimescaleDB keeps history, so it needs every tick.
 
 **Why write to both?**
 
@@ -48,25 +50,25 @@ Redis answers the question "what is AAPL trading at right now?" in sub-milliseco
 
 **The inconsistency window.**
 
-At any given moment, Redis may be up to 500ms ahead of TimescaleDB. The ingestor buffers ticks in memory, so ticks in the current batch exist in Redis but not yet in the DB.
+At any given moment, Redis may be up to about 450ms ahead of TimescaleDB: a tick reaches Redis within about 50ms but waits up to 500ms for the database batch, so ticks in the current batch exist in Redis but not yet in the DB.
 
-This is acceptable for price display: a human looking at a dashboard doesn't notice 500ms of lag. It is **not acceptable** for an order execution system, where the price in the DB must be the authoritative record before any trade is committed.
+This is acceptable for price display: clients poll once a second, so a reader never sees the difference. It is **not acceptable** for an order execution system, where the price in the DB must be the authoritative record before any trade is committed.
 
 **Redis ahead of DB (normal case):**
 ```
 tick arrives at T=0
-  → Redis updated at T=0ms (price:AAPL = 182.50)
+  → Redis updated by T≈50ms (price:AAPL = 182.50)
   → DB insert at T=0ms to T=500ms (buffering)
   → DB committed at T=500ms
 
 Query at T=200ms:
   → Redis returns 182.50 ✓
-  → DB returns 182.49 (last committed value) — stale but not wrong
+  → DB returns 182.49 (last committed value): stale but not wrong
 ```
 
 **Ingestor crash mid-batch:**
 ```
-Ticks 1-10 arrive, written to Redis
+Ticks 1-10 arrive, written to Redis within ~50ms
 Ingestor crashes before batch flush
 Redis: price:AAPL = 182.50 (latest value from crashed batch)
 DB: last committed = 182.45 (10 ticks ago)
@@ -83,14 +85,17 @@ The `/prices/{ticker}` endpoint handles this: it reads from Redis first, and fal
 
 ## Async Architecture
 
-The entire system runs on a single asyncio event loop, shared between FastAPI, the WebSocket client, and the ingestor.
+The entire system runs on a single asyncio event loop, shared between FastAPI, the WebSocket client, and the two ingestor loops.
 
 ```
 asyncio event loop
-├── uvicorn (HTTP server)          — handles incoming API requests
-├── ws_feed task                   — receives WebSocket messages from Alpaca
-└── ingestor task                  — sleeps 500ms, wakes, drains queue, writes DB
+├── uvicorn (HTTP server)   handles incoming API requests
+├── ws_feed task            receives WebSocket messages from Alpaca, calls enqueue()
+├── ingestor task           sleeps 500ms, wakes, drains the queue, writes TimescaleDB
+└── redis_writer task       sleeps 50ms, wakes, writes the newest price per symbol to Redis
 ```
+
+`await` pauses only the task that awaits; the loop runs the others meanwhile. The reader still never awaits a store: it would be paused for every tick (about 0.2ms for Redis, 5 to 50ms for a database insert), and if Redis restarted it could stall for its 5 second connect timeout while Alpaca's buffer filled.
 
 **Why async matters here.**
 
@@ -104,7 +109,7 @@ If the DB write in the ingestor were synchronous (blocking), it would freeze the
 
 Python's GIL means threads don't give true parallelism for CPU-bound work. For I/O-bound work like network and DB calls, asyncio is lower-overhead than threads because context switches are explicit (at `await` points) rather than preemptive, and there's no need for locks on shared state within a single coroutine.
 
-The queue between the WebSocket client and the ingestor (`asyncio.Queue`) is thread-safe by design and requires no locking.
+The queue and the latest-price dict between the WebSocket client and the ingestor need no locking because every task runs on the same thread and only switches at `await` points; `enqueue()` has none, so it can never be interrupted halfway. `asyncio.Queue` is **not** thread-safe: code on another thread would have to go through `loop.call_soon_threadsafe`.
 
 ---
 
@@ -164,14 +169,16 @@ End-to-end latency from a real market event to the dashboard rendering:
 | NYSE/NASDAQ → Alpaca | ~1–3ms | Alpaca's market data infrastructure |
 | Alpaca → ws_client (network) | ~5–15ms | Depends on your internet connection and Alpaca's PoP |
 | `normalizer.normalize()` | ~0.1ms | Pydantic validation + timestamp parsing |
-| `ingestor.enqueue()` | <0.01ms | Non-blocking queue put |
-| Redis write (`set_latest_price`) | ~0.2–0.5ms | Local loopback if Redis is on the same host |
-| TimescaleDB batch write | ~20–80ms | Amortized over the batch; does not block Redis read |
+| `ingestor.enqueue()` | ~0.005ms | Two in-memory writes, measured median 5µs |
+| Wait for the Redis writer | 0–50ms | Measured median ~28ms, p95 ~51ms (`docs/results/redis-staleness.txt`) |
+| Redis write (`set_latest_prices`) | ~0.2–0.5ms | One pipelined round trip for all symbols |
+| TimescaleDB batch write | ~20–80ms | Amortized over the batch; not on the path to the dashboard |
+| Wait for the client's next poll | 0–1000ms | Dashboard and web UI poll once a second |
 | Dashboard API call | ~1–3ms | FastAPI → Redis read → JSON serialize |
 | Dashboard render (Rich) | ~2ms | Terminal output |
 
-**Total for dashboard display:** ~10–25ms after the market event reaches Alpaca.
+**Total for dashboard display:** about 40 to 100ms until the price is in Redis, then up to 1s more until the client's next poll. Polling dominates; pushing updates over a WebSocket would remove that second.
 
 The 500ms batch window means TimescaleDB sees data up to 500ms later than Redis. For history queries, the most recent 500ms of data may not yet be committed. This is a known and documented limitation.
 
-The Redis write is on the critical path for dashboard latency; the TimescaleDB write is not (it's asynchronous behind the buffer). This is why the architecture separates the two stores rather than writing to TimescaleDB first and reading from it for the dashboard.
+The Redis write is on the path to the dashboard; the TimescaleDB write is not (it happens behind the buffer). This is why the architecture separates the two stores rather than writing to TimescaleDB first and reading from it for the dashboard.

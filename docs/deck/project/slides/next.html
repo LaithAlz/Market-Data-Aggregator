@@ -1,0 +1,23 @@
+<section id="next" class="tint">
+<p class="eyebrow">What’s next</p>
+<h2>What I’d change next, in order</h2>
+<div class="grid4 in" style="--i:0">
+<div class="step"><p class="sn">1</p><div><p class="st">Stop losing ticks</p><p class="sw">Flush the last batch on shutdown and retry a failed batch: at-least-once to the database.</p></div></div>
+<div class="step"><p class="sn">2</p><div><p class="st">Close the reconnect gap</p><p class="sw">Reset the backoff counter after a good connection, and backfill missed ticks over REST.</p></div></div>
+<div class="step"><p class="sn">3</p><div><p class="st">Push, not poll</p><p class="sw">Stream price changes from the 50ms writer over Server-Sent Events.</p></div></div>
+<div class="step"><p class="sn">4</p><div><p class="st">Measure the batching</p><p class="sw">Batched against row-by-row inserts into TimescaleDB. No number backs that claim yet.</p></div></div>
+</div>
+<p class="lesson"><b>The lesson:</b> numbers in docs drift from the code unless they’re measured. The Redis claim was off by about 250ms.</p>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>What I’d change, in the order I’d do it.
+
+First, stop losing ticks. Today delivery to the database is at most once: a failed batch is dropped and the last batch is lost on shutdown. Keeping the batch until the insert commits and retrying it is a few lines, and the time-and-symbol key already makes a retried batch safe.
+
+Second, reconnects. The backoff counter only resets after a clean close, so five abnormal drops over the app’s life stop the feed for good. And ticks sent while disconnected are never fetched back.
+
+Third, push instead of poll, from the last slide.
+
+Fourth, measure the batching gain I claim on decision 1.
+
+The bigger lesson was about evidence: the docs said Redis was written immediately and the end-to-end time was 10 to 25 milliseconds. Neither was measured, and both were wrong.</aside>
+</section>

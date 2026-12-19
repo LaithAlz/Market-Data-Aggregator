@@ -35,6 +35,7 @@ async def app():
         patch("main.start_feed", new_callable=AsyncMock),
         patch("main.stop_feed", new_callable=AsyncMock),
         patch("main.run_ingestor", new_callable=AsyncMock),
+        patch("main.run_redis_writer", new_callable=AsyncMock),
         patch("main.stop_ingestor", new_callable=AsyncMock),
         patch("main.close_redis", new_callable=AsyncMock),
     ):

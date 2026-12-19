@@ -42,6 +42,31 @@ def _price_key(symbol: str) -> str:
     return f"price:{symbol.upper()}"
 
 
+def _price_mapping(
+    price: float,
+    bid: Optional[float],
+    ask: Optional[float],
+    volume: Optional[int],
+    source: str,
+    last_updated: Optional[datetime],
+) -> dict[str, str]:
+    """Build the Redis hash for one symbol.
+
+    last_updated is the time of the market event (the tick's own timestamp),
+    not the time of this write. A price fetched at startup from yesterday's
+    close must not look like it changed a moment ago.
+    """
+    when = last_updated or datetime.now(tz=timezone.utc)
+    return {
+        "price": str(price),
+        "bid": str(bid) if bid is not None else "",
+        "ask": str(ask) if ask is not None else "",
+        "volume": str(volume) if volume is not None else "",
+        "last_updated": when.isoformat(),
+        "source": source,
+    }
+
+
 async def set_latest_price(
     symbol: str,
     price: float,
@@ -49,18 +74,40 @@ async def set_latest_price(
     ask: Optional[float],
     volume: Optional[int],
     source: str,
+    last_updated: Optional[datetime] = None,
 ) -> None:
+    """Write one symbol's latest price (used by the startup REST seed)."""
     r = await get_redis()
-    now = datetime.now(tz=timezone.utc).isoformat()
-    mapping = {
-        "price": str(price),
-        "bid": str(bid) if bid is not None else "",
-        "ask": str(ask) if ask is not None else "",
-        "volume": str(volume) if volume is not None else "",
-        "last_updated": now,
-        "source": source,
-    }
+    mapping = _price_mapping(price, bid, ask, volume, source, last_updated)
     await r.hset(_price_key(symbol), mapping=mapping)
+
+
+async def set_latest_prices(rows: list[dict]) -> None:
+    """Write several symbols' latest prices in one round trip.
+
+    Each row has the keys symbol, price, bid, ask, volume, source and
+    last_updated. A pipeline sends every HSET together and reads every reply
+    together, so 5 symbols cost one network round trip instead of 5.
+    transaction=False because the writes are independent: there is nothing
+    to roll back if one symbol's write fails.
+    """
+    if not rows:
+        return
+    r = await get_redis()
+    async with r.pipeline(transaction=False) as pipe:
+        for row in rows:
+            pipe.hset(
+                _price_key(row["symbol"]),
+                mapping=_price_mapping(
+                    row["price"],
+                    row["bid"],
+                    row["ask"],
+                    row["volume"],
+                    row["source"],
+                    row["last_updated"],
+                ),
+            )
+        await pipe.execute()
 
 
 async def get_latest_price(symbol: str) -> Optional[dict]:

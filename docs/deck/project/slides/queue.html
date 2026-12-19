@@ -1,0 +1,23 @@
+<section id="queue">
+<p class="eyebrow">Decision 1 · Every tick to the database</p>
+<h2>A queue for every tick, one database insert every 500ms</h2>
+<p class="prob">A database write takes <b>5 to 50ms</b>. The reader can’t wait that long for every tick.</p>
+<div class="opts">
+<div class="opt in" style="--i:0"><p class="tag">Rejected</p><p class="oh">Insert from the reader</p><p class="plus"><b>+</b> Every tick stored at once</p><p class="minus"><b>−</b> Waits on every write and falls behind the feed</p></div>
+<div class="opt in" style="--i:1"><p class="tag">Rejected</p><p class="oh">A task per insert</p><p class="plus"><b>+</b> The reader never waits</p><p class="minus"><b>−</b> Hundreds of inserts fight over 30 connections, with no limit</p></div>
+<div class="opt pick in" style="--i:2"><p class="tag">Chosen</p><p class="oh">Queue, one insert per 500ms</p><p class="plus"><b>+</b> One round trip and one commit per batch</p><p class="minus"><b>−</b> Up to 500ms of ticks only in memory; past 50,000, new ones drop</p></div>
+</div>
+<div class="know in" style="--i:3"><p class="kk">HOW I KNOW IT WORKS</p><p class="kt">Tests check every tick reaches the batch. Not measured yet: the gain over row-by-row inserts.</p></div>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>The first decision is how every tick reaches the database.
+
+If the reader inserted each tick itself, it would wait 5 to 50 milliseconds per tick. At a few hundred ticks a second it can’t keep up.
+
+So the reader puts the tick on an in-memory asyncio queue, which takes microseconds. Every 500 milliseconds the ingestor drains it and writes everything in one INSERT with ON CONFLICT DO NOTHING: one round trip and one commit instead of hundreds.
+
+The cost: up to half a second of ticks only exists in memory, and if the database stays slow and the queue passes 50,000, new ticks are dropped with a warning. I chose to lose ticks rather than let memory grow until the process crashes.
+
+Spawning a task per insert looks non-blocking, but it’s just a hidden queue with no limit and no batching.
+
+If asked whether I measured the batching gain: not yet, it’s on my list.</aside>
+</section>

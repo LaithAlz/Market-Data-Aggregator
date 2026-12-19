@@ -1,0 +1,13 @@
+<section id="measure" hidden>
+<p class="backup">Backup</p>
+<h2>My first measurement was wrong</h2>
+<div class="compare">
+<div class="cmp bad"><p class="cl">First try: timed only the price that won each window</p><p class="cn">30ms</p><p class="cw">reported for the 500ms writer. The winner is always the newest tick, so the ticks that waited longest were never counted.</p></div>
+<div class="cmp good"><p class="cl">Fixed: every tick, delivered when Redis shows it or a newer one</p><p class="cn">250ms</p><p class="cw">for the 500ms writer, 28ms for the 50ms writer. About half the interval, as random arrivals predict.</p></div>
+</div>
+<p class="lesson" style="font-size:26px">Both versions are recorded in docs/results/redis-staleness.txt.</p>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>If asked how I know the numbers are right. My first script measured only the price that showed up in Redis each window, and that is always the newest tick, so it reported 30 milliseconds for a 500 millisecond schedule, which can’t be right if ticks arrive at random.
+
+Counting every tick fixed it. The median is about half the interval because a tick arriving at a random moment waits on average half a window for the next write: 250 of 500. For 50 it’s 25, and I measured 28 with the write itself added.</aside>
+</section>

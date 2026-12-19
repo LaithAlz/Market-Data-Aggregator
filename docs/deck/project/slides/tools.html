@@ -1,0 +1,15 @@
+<section id="tools" hidden>
+<p class="backup">Backup</p>
+<h2>Why these tools</h2>
+<table class="tbl" style="font-size:26px">
+<tr><th style="width:24%">Tool</th><th style="width:40%">Why</th><th style="width:36%">Instead of</th></tr>
+<tr><td>Alpaca IEX WebSocket</td><td>Free, real trades and quotes, pushed as they happen</td><td>Polling REST; a paid full-market feed</td></tr>
+<tr><td>asyncio, one event loop</td><td>I/O-bound work: one thread, no locks</td><td>Threads with sync drivers; separate processes</td></tr>
+<tr><td>TimescaleDB</td><td>Postgres plus time_bucket candles and time chunks</td><td>Plain Postgres; aggregating in Python</td></tr>
+<tr><td>Redis</td><td>The price now in memory, one hash per symbol</td><td>Querying Postgres every poll; API memory</td></tr>
+<tr><td>FastAPI</td><td>One async API for the CLI and the React UI</td><td>Clients reading the stores; GraphQL</td></tr>
+<tr><td>Pydantic and Decimal</td><td>One validated Tick shape, exact cents</td><td>Raw dicts; floats</td></tr>
+</table>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>If asked why a tool. The pattern in every row: the simpler option was considered and lost for a specific reason. TimescaleDB over plain Postgres because candles become one time_bucket query and range scans skip old chunks. Redis over querying Postgres because every client polls every second. Decimal over floats because 0.1 plus 0.2 isn’t exactly 0.3.</aside>
+</section>

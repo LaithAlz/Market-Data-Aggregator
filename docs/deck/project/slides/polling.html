@@ -1,0 +1,20 @@
+<section id="polling">
+<p class="eyebrow">Decision 3 · Getting prices to the screen</p>
+<h2 style="margin-bottom:36px">Clients poll every second, and that’s now the biggest delay</h2>
+<div class="budget"><div class="seg1"></div><div class="seg2"><p>Waiting for the next poll: 0 to 1,000ms</p></div></div>
+<div class="legend" style="margin-bottom:28px"><p><b>Teal sliver:</b> tick to Redis, 28ms median</p><p><b>Orange:</b> poll wait, about 500ms on average</p></div>
+<div class="opts">
+<div class="opt in" style="--i:0"><p class="tag">Rejected</p><p class="oh">Push from day one</p><p class="plus"><b>+</b> No waiting for a poll</p><p class="minus"><b>−</b> A held connection per client, fan-out on every update</p></div>
+<div class="opt in" style="--i:1"><p class="tag">Rejected</p><p class="oh">Poll every 100ms</p><p class="plus"><b>+</b> A tenth of the wait</p><p class="minus"><b>−</b> Ten times the requests, from every client</p></div>
+<div class="opt pick in" style="--i:2"><p class="tag">Chosen, for now</p><p class="oh">Poll every second</p><p class="plus"><b>+</b> Simple and stateless</p><p class="minus"><b>−</b> Up to 1,000ms of wait; ~7 requests a second per dashboard</p></div>
+</div>
+<div class="know in" style="--i:3"><p class="kk">NEXT</p><p class="kt">The 50ms writer already knows when a price changes: push those changes over Server-Sent Events.</p></div>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>The third decision is how prices reach a screen, and measuring decision 2 changed how I see it.
+
+The dashboard and the web price board poll the API every second. That’s simple and stateless, which was right for a first version.
+
+But once Redis is about 28 milliseconds behind, the poll is almost the whole delay a person sees: anywhere from 0 to 1,000 milliseconds, about half a second on average. Making Redis faster again would change nothing visible.
+
+Polling faster multiplies requests by every client. The real fix is push: the 50 millisecond writer already knows when a price changes, so publish those changes and stream them to clients. Server-Sent Events fit one-way price updates and reconnect on their own.</aside>
+</section>

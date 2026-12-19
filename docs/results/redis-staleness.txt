@@ -1,0 +1,25 @@
+Redis staleness: time from enqueue(tick) until Redis shows that tick or a newer one
+Measured 2026-12-18 on Laith's MacBook, local redis-server, scripts/measure_redis_staleness.py
+Synthetic load: 100 ticks/s across 5 symbols, random arrival times, 10s per run.
+
+flush=500ms ticks=950  delivered=950  delay_ms p50=251.2 p95=479.5 max=503.3 hset_per_s=10 enqueue_us_p50=5.3 enqueue_us_p99=28.9
+flush=50ms  ticks=968  delivered=968  delay_ms p50=27.0  p95=50.8  max=85.2  hset_per_s=63 enqueue_us_p50=5.2 enqueue_us_p99=18.5
+flush=500ms ticks=1012 delivered=1012 delay_ms p50=246.1 p95=480.2 max=507.7 hset_per_s=10 enqueue_us_p50=5.5 enqueue_us_p99=18.5
+flush=50ms  ticks=901  delivered=901  delay_ms p50=28.9  p95=51.7  max=68.2  hset_per_s=58 enqueue_us_p50=5.2 enqueue_us_p99=13.3
+
+Note: an earlier version of the script timed only the price that won each window.
+That is always the most recent tick, so it reported p50=30ms for the 500ms schedule.
+Counting every tick (a superseded tick is delivered when a newer one appears) gives the numbers above.
+
+50 symbols (measured 2026-12-18, same machine and script, second argument 50):
+Same load of 100 ticks/s, now spread across 50 symbols, so each symbol gets about 2 ticks a second.
+
+flush=500ms ticks=938  delivered=938  delay_ms p50=248.9 p95=485.6 max=535.5 hset_per_s=61 enqueue_us_p50=5.1 enqueue_us_p99=28.6
+flush=50ms  ticks=970  delivered=970  delay_ms p50=28.3  p95=52.3  max=70.1  hset_per_s=91 enqueue_us_p50=4.9 enqueue_us_p99=59.7
+flush=500ms ticks=1018 delivered=1018 delay_ms p50=246.6 p95=475.7 max=503.6 hset_per_s=64 enqueue_us_p50=4.7 enqueue_us_p99=9.8
+flush=50ms  ticks=938  delivered=938  delay_ms p50=29.8  p95=52.3  max=94.8  hset_per_s=90 enqueue_us_p50=4.4 enqueue_us_p99=54.7
+
+hset_per_s counts symbol updates written to Redis, not round trips. Each flush is one
+pipelined round trip: 2 a second at 500ms, 20 a second at 50ms. With 50 symbols, few
+ticks share a symbol inside one 50ms window, so about 90 of every 100 ticks become a
+write (with 5 symbols it was about 60). The delay barely changes with the symbol count.

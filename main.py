@@ -4,7 +4,8 @@ FastAPI application entry point.
 Startup sequence:
   1. Run Alembic migrations
   2. Seed tickers table from config
-  3. Start ingestor loop (background asyncio task)
+  3. Start ingestor loops (background asyncio tasks): TimescaleDB every 500ms,
+     Redis every 50ms
   4. Start WebSocket feed (background asyncio task)
 
 Shutdown sequence:
@@ -29,7 +30,7 @@ from cache.redis_client import close_redis
 from config import settings
 from db.models import Ticker
 from db.session import engine, get_session
-from feed.ingestor import run_ingestor, stop_ingestor
+from feed.ingestor import run_ingestor, run_redis_writer, stop_ingestor
 from feed.rest_client import seed_latest_prices
 from feed.ws_client import start_feed, stop_feed
 
@@ -70,6 +71,7 @@ async def lifespan(app: FastAPI):
     await seed_latest_prices()
 
     ingestor_task = asyncio.create_task(run_ingestor(), name="ingestor")
+    redis_writer_task = asyncio.create_task(run_redis_writer(), name="redis_writer")
     await start_feed()
 
     yield
@@ -77,11 +79,12 @@ async def lifespan(app: FastAPI):
     # ── Shutdown ──────────────────────────────────────────────────────────────
     await stop_feed()
     await stop_ingestor()
-    ingestor_task.cancel()
-    try:
-        await ingestor_task
-    except asyncio.CancelledError:
-        pass
+    for task in (ingestor_task, redis_writer_task):
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
     await engine.dispose()
     await close_redis()

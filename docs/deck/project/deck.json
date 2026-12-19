@@ -1,0 +1,63 @@
+{
+ "v": 5,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-19T01:01:31Z"
+ },
+ "lists": "css",
+ "format": {
+  "v": 1,
+  "shared": [
+   "project/deck.css"
+  ]
+ },
+ "title": "market-feed deck",
+ "cover": "cover",
+ "order": [
+  "cover",
+  "problem",
+  "architecture",
+  "queue",
+  "redis",
+  "polling",
+  "result",
+  "honest",
+  "next",
+  "loss",
+  "scale",
+  "measure",
+  "wrong",
+  "tools",
+  "tests",
+  "key"
+ ],
+ "sections": {
+  "s1": {
+   "description": "What market-feed is and the problem it solves",
+   "start": "cover"
+  },
+  "s2": {
+   "description": "The design and three decisions with their trade-offs",
+   "start": "architecture"
+  },
+  "s3": {
+   "description": "The measured result and what I’d change next",
+   "start": "result"
+  },
+  "s4": {
+   "description": "Backup slides for follow-up questions",
+   "start": "loss"
+  }
+ },
+ "faces": {
+  "red-hat-display": {
+   "family": "Red Hat Display",
+   "href": "https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400..900&display=swap"
+  },
+  "red-hat-text": {
+   "family": "Red Hat Text",
+   "href": "https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@400..700&display=swap"
+  }
+ },
+ "designSystems": []
+}

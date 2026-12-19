@@ -1,0 +1,48 @@
+<section id="architecture">
+<p class="eyebrow">Architecture</p>
+<h2 style="margin-bottom:36px">One tick, two paths</h2>
+<div class="diagram">
+<svg style="position:absolute;left:0;top:0" width="1664" height="480" viewBox="0 0 1664 480" aria-label="Alpaca pushes ticks to the WebSocket reader, which calls enqueue. enqueue keeps the newest tick per symbol, written to Redis every 50ms, and queues every tick, inserted into TimescaleDB every 500ms. FastAPI reads both stores and clients poll it every second.">
+<defs>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8A96B4"/></marker>
+<marker id="at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0B7A83"/></marker>
+</defs>
+<g fill="none" stroke-width="3">
+<path d="M170 260H200" stroke="#8A96B4" marker-end="url(#ag)"/>
+<path d="M402 260H432" stroke="#8A96B4" marker-end="url(#ag)"/>
+<path d="M644 260C667 260 665 114 688 114" stroke="#0B7A83" marker-end="url(#at)"/>
+<path d="M644 260C667 260 665 406 688 406" stroke="#8A96B4" marker-end="url(#ag)"/>
+<path d="M940 114H984" stroke="#0B7A83" marker-end="url(#at)"/>
+<path d="M940 406H984" stroke="#8A96B4" marker-end="url(#ag)"/>
+<path d="M1246 114C1269 114 1267 260 1290 260" stroke="#0B7A83" marker-end="url(#at)"/>
+<path d="M1246 406C1269 406 1267 260 1290 260" stroke="#8A96B4" marker-end="url(#ag)"/>
+<path d="M1462 260H1492" stroke="#0B7A83" stroke-dasharray="6 5" marker-end="url(#at)"/>
+</g>
+</svg>
+<div class="node ext" style="left:0;top:190px;width:170px"><p class="nt">Alpaca</p><p class="ns">IEX feed</p></div>
+<div class="node" style="left:202px;top:190px;width:200px"><p class="nt">WebSocket</p><p class="ns">reader</p></div>
+<div class="node" style="left:434px;top:190px;width:210px"><p class="nt">enqueue()</p><p class="ns">~5µs, never waits</p></div>
+<div class="node" style="left:690px;top:44px;width:250px"><p class="nt">Newest tick</p><p class="ns">one per symbol, a dict</p></div>
+<div class="node" style="left:690px;top:336px;width:250px"><p class="nt">Every tick</p><p class="ns">a queue, max 50,000</p></div>
+<div class="node store" style="left:986px;top:44px;width:260px"><p class="nt">Redis</p><p class="ns">every 50ms, price now</p></div>
+<div class="node store" style="left:986px;top:336px;width:260px"><p class="nt">TimescaleDB</p><p class="ns">every 500ms, one insert</p></div>
+<div class="node" style="left:1292px;top:190px;width:170px"><p class="nt">FastAPI</p><p class="ns">one API</p></div>
+<div class="node ext" style="left:1494px;top:190px;width:170px"><p class="nt">Clients</p><p class="ns">poll every 1s</p></div>
+<p class="badge" style="left:896px;top:292px">1</p>
+<p class="badge" style="left:896px;top:0">2</p>
+<p class="badge" style="left:1600px;top:146px">3</p>
+</div>
+<p class="caption" style="margin-top:24px"><b class="hot">Teal path, the price now:</b> newest tick per symbol to Redis every 50ms, then clients poll every second.</p>
+<p class="caption"><b>Grey path, history:</b> every tick queued, one insert into TimescaleDB every 500ms.</p>
+<p class="caption">All of it runs on one asyncio event loop. <b>1, 2 and 3</b> are the decisions on the next slides.</p>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>Follow one tick. Alpaca pushes it over a WebSocket. The reader validates it into one Tick shape and calls enqueue, which takes about 5 microseconds and never awaits anything.
+
+enqueue does two things. It puts the tick on a queue for history, and it records it as the newest tick for its symbol, replacing an older one.
+
+Two loops do the writing. Every 500 milliseconds one drains the queue into a single insert into TimescaleDB. Every 50 milliseconds another writes the newest prices to Redis in one pipelined round trip.
+
+FastAPI reads Redis for the price now and TimescaleDB for history and candles. The terminal dashboard and the React UI poll it every second.
+
+Everything is one asyncio event loop. An await pauses only its own task, so a slow database write never holds up the reader.</aside>
+</section>

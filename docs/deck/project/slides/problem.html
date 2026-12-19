@@ -1,0 +1,29 @@
+<section id="problem">
+<p class="eyebrow">The problem</p>
+<h2>One stream of ticks, two readers that want different things</h2>
+<div class="pair">
+<div class="panel in" style="--i:0">
+<p class="store">History · TimescaleDB</p>
+<ul>
+<li>Every tick, none skipped</li>
+<li>A second late is fine</li>
+<li>Feeds candles and charts</li>
+</ul>
+</div>
+<div class="panel alt in" style="--i:1">
+<p class="store">The price now · Redis</p>
+<ul>
+<li>One price per symbol</li>
+<li>Only the newest matters</li>
+<li>As fresh as possible</li>
+</ul>
+</div>
+</div>
+<p class="strip in" style="--i:2"><b>And the reader must never wait.</b> If it stalls on a 5 to 50ms database write, it falls behind the feed.</p>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>Prices arrive as a stream of trades and quotes, a few hundred a second at busy moments.
+
+Two consumers want them, and they want different things. History wants every tick, in order, and doesn’t mind a second of delay; it feeds the one-minute candles. The live price board wants one number per symbol, the newest one, as fresh as possible.
+
+The constraint that shapes everything: the WebSocket reader can’t wait on a write. A database insert takes 5 to 50 milliseconds. If the reader did that per tick, it would fall behind the feed.</aside>
+</section>

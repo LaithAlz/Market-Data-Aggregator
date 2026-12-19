@@ -1,0 +1,19 @@
+<section id="loss" hidden>
+<p class="backup">Backup</p>
+<h2>Where a tick can be lost today</h2>
+<table class="tbl">
+<tr><th style="width:24%">Where</th><th style="width:36%">What happens</th><th style="width:40%">Fix</th></tr>
+<tr><td>Queue past 50,000</td><td>Dropped with a warning, on purpose</td><td>A bigger cap, or a durable log</td></tr>
+<tr><td>Database write fails</td><td>The batch is logged and dropped</td><td>Keep it and retry; the key makes retries safe</td></tr>
+<tr><td>App stops</td><td>The last batch isn’t flushed</td><td>Flush on shutdown</td></tr>
+<tr><td>Reconnect</td><td>Missed ticks are never fetched</td><td>Backfill over REST from the last tick time</td></tr>
+<tr><td>Same (time, symbol)</td><td>One of the two ticks is ignored</td><td>Add the tick type to the key</td></tr>
+</table>
+<p class="lesson" style="font-size:26px">A failed Redis write is different: its ticks are kept and retried on the next 50ms window.</p>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>If asked what happens when something fails. To the database, delivery is at most once today, and these are the five places a tick can be lost.
+
+The queue cap is deliberate. The other four are gaps. Which first: flush on shutdown and keep a failed batch for retry, a few lines each. Then backfill after reconnects, then the key collisions.
+
+Exactly-once would need a durable log like Kafka plus backfill: right for trading, too much for a price display.</aside>
+</section>

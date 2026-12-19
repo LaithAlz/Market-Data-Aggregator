@@ -1,0 +1,14 @@
+<section id="key" hidden>
+<p class="backup">Backup</p>
+<h2>A leaked key, and what I did about it</h2>
+<ul class="plain">
+<li><b>What happened:</b> paper-trading API keys were committed in .env.example in my first push.</li>
+<li><b>History:</b> rewritten so no commit holds the keys.</li>
+<li><b>The key:</b> [rotated on __, or still waiting on Alpaca support]</li>
+<li><b>Now:</b> secrets live only in an ignored .env file; .env.example holds placeholders.</li>
+</ul>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>Update the status lines before presenting: confirm the force-push is done and fill in when the key was rotated.
+
+If asked why I rewrote history when rotating is enough: rotating makes the key useless; removing it means a reviewer can’t find it in the first commit. It cost a force-push and new commit ids. Rotating alone was the simpler option, and I chose to do both.</aside>
+</section>

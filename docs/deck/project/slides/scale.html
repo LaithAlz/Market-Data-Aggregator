@@ -1,0 +1,25 @@
+<section id="scale" hidden>
+<p class="backup">Backup</p>
+<h2>What breaks first at 10× and 100×</h2>
+<div class="pair">
+<div class="panel alt" style="font-size:30px">
+<p class="store">At 10× clients or symbols</p>
+<ul style="font-size:30px">
+<li>Polling: about 7 requests a second per dashboard, times every client. Fix: push.</li>
+<li>Candle queries scan raw ticks. Fix: continuous aggregates.</li>
+</ul>
+</div>
+<div class="panel alt">
+<p class="store">At 100×</p>
+<ul style="font-size:30px">
+<li>One process with one WebSocket is the limit.</li>
+<li>Split symbols across feed processes that publish to Kafka or Redis Streams, with several writers consuming.</li>
+</ul>
+</div>
+</div>
+<p class="strip" style="background:var(--tealbg)"><b style="color:var(--teal)">Already scales:</b> Redis writes are capped at one per symbol per 50ms, however many ticks arrive.</p>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>Polling breaks first, then candle queries; at 100 times I’d split the feed across processes behind a log like Kafka.
+
+Kafka now would be the right shape at 100 times but far too many moving parts for five symbols. One bigger machine only buys time: one process and one socket stay a single point of failure.</aside>
+</section>

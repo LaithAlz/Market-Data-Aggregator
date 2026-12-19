@@ -1,0 +1,23 @@
+<section id="redis">
+<p class="eyebrow">Decision 2 · The price right now</p>
+<h2>Redis gets only the newest tick per symbol, every 50ms</h2>
+<p class="prob">Redis rode the 500ms database loop, so the price was a <b>median 250ms old</b>.</p>
+<div class="opts">
+<div class="opt in" style="--i:0"><p class="tag">Rejected</p><p class="oh">Write Redis on every tick</p><p class="plus"><b>+</b> The freshest possible price</p><p class="minus"><b>−</b> The reader waits ~0.2ms a tick, up to 5s if Redis restarts</p></div>
+<div class="opt in" style="--i:1"><p class="tag">Rejected</p><p class="oh">A second queue for Redis</p><p class="plus"><b>+</b> Keeps every tick</p><p class="minus"><b>−</b> Redis only needs the latest one</p></div>
+<div class="opt pick in" style="--i:2"><p class="tag">Chosen</p><p class="oh">Newest tick, every 50ms</p><p class="plus"><b>+</b> One pipelined write; at most 5 entries in memory</p><p class="minus"><b>−</b> About 60 writes a second instead of 10</p></div>
+</div>
+<div class="know in" style="--i:3"><p class="kk">HOW I KNOW IT WORKS</p><p class="kt">Measured on a real Redis: 28ms median, 51ms p95. Ordered by tick time, so a late tick can’t send the price backwards.</p></div>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>The second decision is the one I changed.
+
+Redis used to be written inside the 500 millisecond database loop. I measured it: the price in Redis was a median 250 milliseconds old, up to about half a second, while the docs said it was written immediately.
+
+The fix: enqueue also keeps the newest tick per symbol in a dict, and a separate loop writes that dict to Redis every 50 milliseconds in one pipelined round trip. A dict, not a queue, because Redis only answers what the price is now. The 39 ticks before the 40th would be overwritten anyway.
+
+Writing Redis straight from the reader would make it wait on every tick, and if Redis restarted it could stall the feed for the 5 second connect timeout.
+
+Ordering uses event time: within a window the newest tick wins, and a tick older than what Redis already holds is skipped. If a Redis write fails, the ticks are kept and retried on the next window.
+
+Why 50ms: it makes Redis far faster than the 1 second client poll, while capping writes at 20 a second per symbol.</aside>
+</section>

@@ -1,0 +1,24 @@
+<section id="result" class="dark">
+<p class="eyebrow">The result</p>
+<h2>Tick to Redis: median 250ms before, 28ms after</h2>
+<div class="bars in" style="--i:0">
+<div class="barrow"><p class="bl">Before: in the 500ms batch</p><div class="track"><div class="fillold"></div><p class="bv in">250ms</p></div></div>
+<div class="barrow"><p class="bl">After: own 50ms writer</p><div class="track"><div class="fillnew"></div><p class="bv out">28ms</p></div></div>
+</div>
+<div class="figs in" style="--i:1">
+<div class="fig"><p class="fn">51ms</p><p class="fl">p95 delay, was 480ms</p></div>
+<div class="fig"><p class="fn">~60/s</p><p class="fl">Redis writes, was 10/s</p></div>
+<div class="fig"><p class="fn">~5µs</p><p class="fl">per tick in the reader, which never waits</p></div>
+</div>
+<p class="src">Local Redis, 100 synthetic ticks a second, two runs per setting. A tick counts as delivered when Redis shows it or a newer tick for its symbol.</p>
+<div class="foot"><p>market-feed</p><p class="pnum"></p></div>
+<aside>Here’s the proof it works. I measured the time from enqueue until Redis shows that tick or a newer one for the same symbol, against a real local Redis, 100 ticks a second, two runs each.
+
+Before: median 250 milliseconds, p95 480. After: median 28, p95 51. That matches the theory: ticks arrive at random, so on average one waits half the write interval. 250 of 500, about 25 of 50.
+
+The cost is about 60 Redis writes a second instead of 10, which is nothing for Redis.
+
+The reader still never waits: enqueue takes about 5 microseconds a tick.
+
+One honest note: my first measurement was wrong. It only timed the price that won each window and said 30 milliseconds for the old design. I fixed the method and kept both in the results file.</aside>
+</section>

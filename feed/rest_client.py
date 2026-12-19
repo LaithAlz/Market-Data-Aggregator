@@ -59,6 +59,8 @@ async def seed_latest_prices() -> None:
                 ask=None,
                 volume=volume,
                 source="trade",
+                # The trade's own time, so yesterday's close doesn't look fresh
+                last_updated=_parse_time(trade["t"]) if trade.get("t") else None,
             )
             seeded += 1
         except Exception as exc:

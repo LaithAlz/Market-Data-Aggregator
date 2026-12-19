@@ -1,0 +1,15 @@
+<section id="cover" class="tint">
+<p class="eyebrow">Project walkthrough</p>
+<h1>market-feed</h1>
+<p class="lead">Live stock prices over a WebSocket: every tick kept in TimescaleDB, the price now kept in Redis, both served by one FastAPI API.</p>
+<div class="callout in" style="--i:1">
+<p class="cnum">250ms → 28ms</p>
+<p class="ctext">Median delay from a tick arriving to its price showing in Redis, after I measured it and changed how Redis is written.</p>
+</div>
+<div class="foot"><p>Allaith Alzoubi · December 2026</p><p>Python · asyncio · FastAPI · TimescaleDB · Redis · React</p></div>
+<aside>market-feed streams live trades and quotes for five stocks from Alpaca’s free feed. It keeps every tick for history and the latest price ready to serve.
+
+The headline: when I measured how old the latest price was, it was a median 250 milliseconds behind, while the docs said it was written immediately. Changing how Redis gets written brought that to 28.
+
+I’ll walk through the problem, the design, three decisions with what I rejected, the measurement, and what I’d change next. About ten minutes.</aside>
+</section>
