@@ -67,6 +67,16 @@ async def _subscribe(ws) -> None:
     await ws.send(json.dumps(payload))
     response = json.loads(await ws.recv())
     logger.info("Subscription response: %s", response)
+    # A refused subscription doesn't close the socket: it just streams nothing,
+    # so say why loudly. Code 405 means more symbols than the plan allows.
+    for m in response if isinstance(response, list) else [response]:
+        if m.get("T") == "error":
+            logger.error(
+                "Alpaca refused the subscription (code %s: %s). The free plan "
+                "allows 30 subscriptions and trades + quotes use 2 per symbol, "
+                "so at most 15 symbols; set fewer with SYMBOLS in .env.",
+                m.get("code"), m.get("msg"),
+            )
 
 
 async def _consume(ws) -> None:
